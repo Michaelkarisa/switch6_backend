@@ -11,6 +11,7 @@ class League extends BaseUuidModel
         'logo_url',
         'timestamp',
         'short_name',
+        'author_id',
     ];
 
     protected $casts = [

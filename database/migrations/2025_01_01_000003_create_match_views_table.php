@@ -16,6 +16,7 @@ return new class extends Migration
                 ->nullOnDelete();
             $table->string('platform')->nullable();
             $table->unsignedBigInteger('view_count')->default(0);
+            $table->integer('minute')->default(0);
             $table->timestamp('created_at');
         });
 

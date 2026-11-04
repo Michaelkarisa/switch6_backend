@@ -143,6 +143,15 @@ class MatchSeeder extends Seeder
                  'platform'             => collect(['youtube','facebook'])->random(),
                  'created_at'           => now(),
             ]);
+               $random = random_int(10,100);
+              DB::table('match_possessions')->insert([
+                 'id'                   => (string) Str::uuid(),
+                 'match_id'             => $matchId,
+                 'minute'               => random_int(10,90),
+                 'home'                 => $random,
+                 'away'                 => 100-$random,
+                 'created_at'           => now(),
+            ]);
             // HOME LINEUP
             $allLineups = array_merge(
                 $allLineups,

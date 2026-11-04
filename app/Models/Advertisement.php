@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Illuminate\Support\Facades\Storage;
+
 class Advertisement extends BaseUuidModel
 {
     protected $fillable = [
@@ -11,6 +13,7 @@ class Advertisement extends BaseUuidModel
         'title',
         'duration',
         'period',
+        'periods',
         'status',
         'end_date',
         'target_tags',
@@ -18,10 +21,20 @@ class Advertisement extends BaseUuidModel
         'campaign_type',
         'broadcaster_id',
         'price',
+        'match_count',
     ];
+
+    /** Public URL of the creative, so the UI can show a thumbnail. */
+    protected $appends = ['file_url'];
+
+    public function getFileUrlAttribute(): ?string
+    {
+        return $this->file_path ? Storage::disk('public')->url($this->file_path) : null;
+    }
 
     protected $casts = [
         'target_tags' => 'array',
+        'periods' => 'array',
         'end_date' => 'date',
     ];
 

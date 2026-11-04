@@ -8,7 +8,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('broadcaster_rank', function (Blueprint $table) {
+        Schema::create('broadcaster_ranks', function (Blueprint $table) {
             $table->uuid('id')->primary();
              $table->foreignUuid('broadcaster_id')
                 ->nullable()

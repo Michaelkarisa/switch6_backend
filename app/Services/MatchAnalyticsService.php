@@ -81,7 +81,7 @@ class MatchAnalyticsService
             ->groupBy('view_count')
             ->orderBy('view_count')
             ->get()
-            ->map(fn ($r) => ['view_count' => $r->minute, 'views' => $r->viewers])
+            ->map(fn ($r) => ['view_count' => $r->view_count, 'views' => $r->view_count])
             ->values()
             ->toArray();
     }
@@ -181,7 +181,7 @@ class MatchAnalyticsService
             ->orderByDesc('views')
             ->limit(5)
             ->get()
-            ->map(fn ($r) => ['view_count' => $r->minute, 'views' => $r->viewers])
+            ->map(fn ($r) => ['view_count' => $r->view_count, 'views' => $r->view_count])
             ->values()
             ->toArray();
     }

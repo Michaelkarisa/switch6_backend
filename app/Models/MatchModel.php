@@ -141,4 +141,11 @@ class MatchModel extends BaseUuidModel
         $counts = $this->scorerCounts();
         return $counts['has_any'] ? $counts['away'] : (int) $value;
     }
+    public function possessions(){
+        return $this->hasMany(MatchPossession::class,'match_id');
+    }
+    public function possession(){
+
+    return $this->possessions()->latest()->first();
+    }
 }

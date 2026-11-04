@@ -11,6 +11,8 @@ class LeagueSeeder extends Seeder
 {
     public function run(): void
     {
+          $users    = DB::table('users')->pluck('id', 'email');
+         $authorId = $users['michaelkarisa49@gmail.com'];
         $leagues = [
             [
                 'id'         => (string) Str::uuid(),
@@ -19,6 +21,7 @@ class LeagueSeeder extends Seeder
                 'type'       => 'league',
                 'slug'       => $this->slug('Football Kenya Federation Premier League'),
                 'logo_url'   => null,
+                'author_id'    =>$authorId,
                 'timestamp'  => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -30,6 +33,7 @@ class LeagueSeeder extends Seeder
                 'slug'       => $this->slug('Football Kenya Federation Shield Cup'),
                 'type'       => 'cup',
                 'logo_url'   => null,
+                'author_id'    =>$authorId,
                 'timestamp'  => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -41,6 +45,7 @@ class LeagueSeeder extends Seeder
                 'type'       => 'league',
                 'slug'       => $this->slug('Football Kenya Federation Division One'),
                 'logo_url'   => null,
+                'author_id'    =>$authorId,
                 'timestamp'  => now(),
                 'created_at' => now(),
                 'updated_at' => now(),

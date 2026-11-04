@@ -65,6 +65,7 @@ class MatchFormatterService
                 'startingPlayers' => $this->players($match, $match->home_club_id, true),
                 'substitutes' => $this->players($match, $match->home_club_id, false),
                 'goals' => (int) ($match->home_score ?? 0),
+                'possession'=>$this->possession($match,true)
             ],
 
             'awayTeam' => [
@@ -78,8 +79,14 @@ class MatchFormatterService
                 'startingPlayers' => $this->players($match, $match->away_club_id, true),
                 'substitutes' => $this->players($match, $match->away_club_id, false),
                 'goals' => (int) ($match->away_score ?? 0),
+                'possession'=>$this->possession($match,false)
             ],
         ];
+    }
+
+    private function possession(MatchModel $match, bool $home){
+        $possession = $match->possession();
+      if($home){return $possession?->home??50;} else{ return $possession?->away??50;}
     }
    private function cameras(User $author):int{
      $c = $author->cameras();

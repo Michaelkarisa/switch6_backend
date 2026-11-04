@@ -6,12 +6,14 @@ use App\Mail\AdslotPaymentEmail;
 use App\Mail\SubscriptionEmail;
 use App\Models\Advertisement;
 use App\Models\Payment;
+use App\Models\Transaction;
 use App\Models\User;
 use App\Models\UserPlanSubscription;
 use App\Jobs\PaymentProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Creates payments, queues the provider (M-Pesa) request, and activates
@@ -53,6 +55,77 @@ class PaymentService
 
             return '';
         }
+    }
+
+    /** Digits only, as a Kenyan mobile number: 07xx xxx xxx, 09xx xxx xxx or 254 + 9 digits. Throws a 422 otherwise. */
+    public static function cleanPhone(string $raw): string
+    {
+        $digits = preg_replace('/\D+/', '', $raw);
+
+        if (! preg_match('/^(254\d{9}|0[79]\d{8})$/', $digits)) {
+            throw ValidationException::withMessages([
+                'phone' => ['Enter a valid Kenyan phone number (e.g. 0712 345 678 or 254712345678).'],
+            ]);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Send the M-Pesa prompt again for a payment that failed, or that never got an answer.
+     *
+     * The SAME payment is reused (so it stays linked to its ad / bids / subscription and the history is one
+     * row per purchase): it goes back to 'pending', whatever it was for goes back to "awaiting payment",
+     * and PaymentProcess sends a fresh STK push. A late callback for the earlier prompt is still matched
+     * until the new prompt replaces the reference.
+     */
+    public function retry(Payment $payment, User $user, string $phone): Payment
+    {
+        $stop = fn (string $message, int $code = 422) =>
+            abort(response()->json(['success' => false, 'message' => $message, 'data' => null], $code));
+
+        if ($payment->user_id !== $user->id) {
+            $stop('You do not own this payment', 403);
+        }
+        if ($payment->status === 'completed') {
+            $stop('This payment has already been completed.');
+        }
+        if ($payment->status === 'refunded') {
+            $stop('This payment was refunded. Please contact support.');
+        }
+
+        // Not failed = a prompt may still be live on the customer's phone. Don't stack a second one on top.
+        if ($payment->status !== 'failed') {
+            $lastActivity = $payment->transactions()->latest('created_at')->first()?->created_at ?? $payment->created_at;
+            if ($lastActivity && $lastActivity->gt(now()->subSeconds((int) config('ads.payment_resend_after_seconds', 90)))) {
+                $stop('An M-Pesa prompt was just sent to your phone. Give it a minute before asking for another.', 409);
+            }
+        }
+
+        DB::transaction(function () use ($payment, $phone) {
+            $payment->update(['status' => 'pending', 'phone' => $phone, 'notes' => null]);
+
+            Advertisement::where('payment_id', $payment->id)->where('status', 'payment_failed')->update(['status' => 'pending']);
+            UserPlanSubscription::where('payment_id', $payment->id)->where('status', 'payment_failed')->update(['status' => 'inactive']);
+            $payment->matchBids()->where('status', 'refunded')->update(['status' => 'pending_payment']);
+
+            // Logged now (not just by the queued job) so a status poll straight after this call sees
+            // "in flight" and not the previous attempt's 'failed'.
+            Transaction::create([
+                'payment_id' => $payment->id,
+                'status'     => 'queued',
+                'provider'   => 'mpesa',
+                'metadata'   => ['message' => 'Retry requested by customer'],
+            ]);
+        });
+
+        PaymentProcess::dispatch($payment->id)->onQueue('payment');
+
+        $this->audit->log('retried', 'payments', 'Payment retried — new M-Pesa prompt queued', [
+            'payment_id' => $payment->id,
+        ], userId: $user->id);
+
+        return $payment->fresh();
     }
 
     public function forUser(User $user)

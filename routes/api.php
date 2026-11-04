@@ -7,6 +7,8 @@ use App\Http\Controllers\Api\V1\AdvertisementController;
 use App\Http\Controllers\Api\V1\AdvertisementStreamController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ClubController;
+use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\ClubLeagueManagementController;
 use App\Http\Controllers\Api\V1\DownloadController;
 use App\Http\Controllers\Api\V1\GoalController;
 use App\Http\Controllers\Api\V1\HealthController;
@@ -21,6 +23,7 @@ use App\Http\Controllers\Api\V1\PaymentCallbackController;
 use App\Http\Controllers\Api\V1\PlanController;
 use App\Http\Controllers\Api\V1\PlayerController;
 use App\Http\Controllers\Api\V1\RefereeController;
+use App\Http\Controllers\Api\V1\ReportController;
 use App\Http\Controllers\Api\V1\RevenueController;
 use App\Http\Controllers\Api\V1\BroadcasterRankController;
 use App\Http\Controllers\Api\V1\ShareLineupController;
@@ -92,6 +95,10 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1
     Route::delete('subscriptions/{subscription}', [PlanController::class, 'cancel']);
     Route::get('subscriptions/current',           [PlanController::class, 'current']);
     Route::get('subscriptions/history',           [PlanController::class, 'history']);
+    // Reports: trends + performance summaries (what you can run depends on your role)
+    Route::get('reports',                         [ReportController::class, 'index']);
+    Route::get('reports/{type}',                  [ReportController::class, 'show']);
+    Route::get('reports/{type}/export',           [ReportController::class, 'export']);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,6 +127,16 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     Route::delete('players/{player}',   [PlayerController::class, 'destroy']);
     Route::post  ('league',             [LeagueController::class, 'store']);
     Route::post  ('referee',            [RefereeController::class, 'store']);
+    // Owner-scoped club / league management (author_id = owner)
+    Route::get   ('my-clubs',                    [ClubLeagueManagementController::class, 'myClubs']);
+    Route::get   ('my-clubs/{club}',             [ClubLeagueManagementController::class, 'showClub']);
+    Route::put   ('clubs/{club}',                [ClubLeagueManagementController::class, 'updateClub']);   // also transfers (author_id)
+    Route::post  ('club-managers',               [ClubLeagueManagementController::class, 'storeManager']);
+    Route::delete('club-managers/{manager}',     [ClubLeagueManagementController::class, 'destroyManager']);
+    Route::get   ('my-leagues',                  [ClubLeagueManagementController::class, 'myLeagues']);
+    Route::get   ('my-leagues/{league}',         [ClubLeagueManagementController::class, 'showLeague']);
+    Route::put   ('leagues/{league}',            [ClubLeagueManagementController::class, 'updateLeague']); // also transfers (author_id)
+    Route::delete('leagues/{league}',            [ClubLeagueManagementController::class, 'destroyLeague']);
     // Match views
     Route::post('match-views',          [MatchViewsController::class, 'store']);
     // Ad stream injection
@@ -133,6 +150,9 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     Route::post  ('share-lineups/{shareLineup}/import', [ShareLineupController::class, 'import']);
     Route::delete('share-lineups/{shareLineup}',       [ShareLineupController::class, 'destroy']);
     Route::get   ('broadcasters/search',               [ShareLineupController::class, 'searchBroadcasters']);
+    // Role dashboards (admin has its own under /admin/dashboard)
+    Route::get('advertiser/dashboard',  [DashboardController::class, 'advertiser']);
+    Route::get('broadcaster/dashboard', [DashboardController::class, 'broadcaster']);
     // Broadcaster revenue tab
     Route::get('revenue',                       [RevenueController::class, 'index']);
     Route::get('revenue/matches/{match}',       [RevenueController::class, 'forMatch']);
@@ -144,11 +164,14 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
 Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1'])->group(function () {
     // Advertisements (create, view, delete own)
     Route::get   ('ads',                           [AdvertisementController::class, 'index']);
+    Route::get   ('ads/pricing',                   [AdvertisementController::class, 'pricing']);   // before ads/{advertisement}
     Route::post  ('ads',                           [AdvertisementController::class, 'store'])->middleware('idempotency');
     Route::get   ('ads/{advertisement}',           [AdvertisementController::class, 'show']);
+    Route::patch ('ads/{advertisement}/status',    [AdvertisementController::class, 'updateStatus']); // owner pause / resume
     Route::delete('ads/{advertisement}',           [AdvertisementController::class, 'destroy']);
     Route::get   ('ads/{advertisement}/analytics', [AdvertisementAnalyticsController::class, 'show']);
     Route::get   ('ads/{advertisement}/payments',  [PaymentController::class, 'index']);
+    Route::post  ('ads/{advertisement}/payments',  [AdvertisementController::class, 'pay'])->middleware('idempotency'); // pay now / retry
     // Match bids (bid tab)
     Route::get ('match-bids/matches',    [MatchBidController::class, 'matches']);
     Route::get ('match-bids/base-price', [MatchBidController::class, 'basePrice']);
@@ -156,8 +179,9 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     Route::post('match-bids',            [MatchBidController::class, 'store'])->middleware('idempotency');
     Route::get ('match-bids/my',         [MatchBidController::class, 'my']);
     //  payments
-    Route::post('payments',                    [PaymentController::class, 'store'])->middleware('idempotency');
-    Route::post('payments/{payment}/confirm',  [PaymentController::class, 'confirm']);
+    Route::post('payments/{payment}/retry',    [PaymentController::class, 'retry'])->middleware('idempotency');
+    // No customer-facing confirm: customers email their M-Pesa reference to support and an admin verifies it
+    // (POST /v1/admin/payments/{payment}/confirm).
     Route::post('payments/{payment}/fail',     [PaymentController::class, 'fail']);
     Route::get ('payments/{payment}/status',   [PaymentController::class, 'status']);
     Route::get ('payments/my',                 [PaymentController::class, 'myPayments']);

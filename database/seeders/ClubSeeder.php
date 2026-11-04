@@ -9,8 +9,12 @@ use Illuminate\Support\Str;
 
 class ClubSeeder extends Seeder
 {
+    
     public function run(): void
     {
+         $users    = DB::table('users')->pluck('id', 'email');
+         $authorId = $users['michaelkarisa49@gmail.com'];
+
         $clubs = [
             [
                 'id'           => (string) Str::uuid(),
@@ -22,6 +26,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Nyayo National Stadium',
                 'jersey_color' => 0x00FF00, // green
                 'logo_url'     => null,
+                'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -35,6 +40,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Kasarani Stadium',
                 'jersey_color' => 0x0000FF, // blue
                 'logo_url'     => null,
+                  'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -48,6 +54,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Ruaraka Grounds',
                 'jersey_color' => 0xFFD700, // gold
                 'logo_url'     => null,
+                'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -61,6 +68,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Bukhungu Stadium',
                 'jersey_color' => 0xFF0000, // red
                 'logo_url'     => null,
+                'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -74,6 +82,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Mathare Social Hall',
                 'jersey_color' => 0x800080, // purple
                 'logo_url'     => null,
+                'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -87,6 +96,7 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Ulinzi Sports Complex',
                 'jersey_color' => 0x008080, // teal
                 'logo_url'     => null,
+                'author_id'    =>$authorId,
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],

@@ -17,11 +17,11 @@ class ClubService
     {
         if ($search === null) {
             return Cache::remember(self::CACHE_KEY, self::CACHE_TTL, fn () =>
-                Club::with('players')->orderBy('name')->get()
+                Club::with(['players', 'managers'])->orderBy('name')->get()
             );
         }
 
-        return Club::with('players')
+        return Club::with(['players', 'managers'])
             ->where('name', 'like', "%{$search}%")
             ->orderBy('name')
             ->get();
@@ -36,12 +36,12 @@ class ClubService
     }
 
      private function slug(array $data):string{
-      $slug = "{$data['name']}&{$data['city']}&{$data['founded_year']}";
+      $slug = "{$data['name']}&".($data['city'] ?? '').'&'.($data['founded_year'] ?? '');
         return $slug.str_replace(' ', '&',$slug,$slug);
     }
     public function findByIdentifier(string $identifier): ?Club
     {
-        return Club::with('players')
+        return Club::with(['players', 'managers'])
             ->where('id', $identifier)
             ->orWhere('name', $identifier)
             ->first();

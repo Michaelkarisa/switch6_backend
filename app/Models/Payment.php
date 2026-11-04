@@ -43,6 +43,18 @@ class Payment extends BaseAppendOnlyModel
     {
         return $this->hasMany(MatchBid::class, 'payment_id');
     }
+
+    /** The ad (general or bid campaign) this payment is for, if any. */
+    public function advertisement()
+    {
+        return $this->hasOne(Advertisement::class, 'payment_id');
+    }
+
+    /** The plan subscription this payment is for, if any. */
+    public function subscription()
+    {
+        return $this->hasOne(UserPlanSubscription::class, 'payment_id');
+    }
     // ── Scopes ────────────────────────────────────────────────────────────
 
     /**
@@ -54,7 +66,9 @@ class Payment extends BaseAppendOnlyModel
     {
         $latest = $this->transactions()->latest('created_at')->first();
 
-        if (! $latest || ! $latest->status) {
+        // Only a final outcome (completed / failed) changes the payment. 'queued' and 'requested' just mean
+        // the STK prompt is on its way, so the payment stays 'pending' until the callback decides it.
+        if (! $latest || ! in_array($latest->status, ['completed', 'failed'], true)) {
             return $this->status;
         }
 

@@ -16,6 +16,7 @@ class Player extends BaseUuidModel
         'profile_url',
         'role',
         'attributes',
+        'author_id',
     ];
 
     protected $casts = [

@@ -12,6 +12,7 @@ class ClubManager extends BaseUuidModel
         'profile_url',
         'club_id',
         'role',
+        'author_id',
     ];
 
      protected $hidden = [

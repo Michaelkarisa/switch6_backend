@@ -58,11 +58,9 @@ class PaymentNotification extends Notification implements ShouldQueue
         ];
     }
 
-    private function paymentOf(){
-        if($this->payment->advertisement_id){
-            return "advertisement";
-        }else{
-            return "plan";
-        }
+    /** What the payment was for, from its type (payments have no advertisement_id; ads and plans point at the payment). */
+    private function paymentOf(): string
+    {
+        return $this->payment->type === 'advertisement' ? 'advertisement' : 'plan';
     }
 }

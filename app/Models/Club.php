@@ -12,6 +12,7 @@ class Club extends BaseUuidModel
         'stadium',
         'jersey_color',
         'logo_url',
+        'author_id',
     ];
 
     protected $casts = [

@@ -40,7 +40,7 @@ class LeagueService
         return $league;
     }
   private function slug(array $data):string{
-      $slug = "{$data['name']}&{$data['city']}&{$data['founded_year']}";
+      $slug = "{$data['name']}&".($data['city'] ?? '').'&'.($data['founded_year'] ?? '');
         return $slug.str_replace(' ', '&',$slug,$slug);
     }
     public function findByIdentifier(string $identifier): ?League

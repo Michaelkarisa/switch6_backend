@@ -12,6 +12,9 @@ use Illuminate\Validation\ValidationException;
  */
 class AdPricingService
 {
+    /** The three slots the stream injector knows about (same ones bids use). */
+    public const PERIODS = ['before_match', 'halftime', 'fulltime'];
+
     /** Extra seconds cost for video beyond the free default duration. */
     public function extraSecondsCost(string $fileType, int $duration): int
     {
@@ -56,5 +59,58 @@ class AdPricingService
                 'file_type' => ['Bid-tab ad slots only accept images.'],
             ]);
         }
+    }
+
+    /**
+     * Validate + de-duplicate a list of slots, keeping canonical order.
+     *
+     * @param  array<int,string>  $periods
+     * @return array<int,string>
+     */
+    public function normalisePeriods(array $periods): array
+    {
+        $clean = array_values(array_unique(array_map('strval', $periods)));
+        $invalid = array_diff($clean, self::PERIODS);
+
+        if ($clean === [] || $invalid !== []) {
+            throw ValidationException::withMessages([
+                'periods' => ['Choose one or more of: before_match, halftime, fulltime.'],
+            ]);
+        }
+
+        return array_values(array_intersect(self::PERIODS, $clean));
+    }
+
+    /**
+     * Price for a general campaign bought by slot: every chosen slot, in every match.
+     *
+     * @param  array<int,string>  $periods  already normalised
+     */
+    public function generalSlotsPrice(string $fileType, int $duration, array $periods, int $matchCount): int
+    {
+        $matchCount = max(1, min($matchCount, (int) config('ads.general_max_matches', 50)));
+        $overage    = $this->extraSecondsCost($fileType, $duration);
+
+        $perMatch = 0;
+        foreach ($periods as $period) {
+            $perMatch += (int) config("ads.general_slot_prices.{$period}", 0) + $overage;
+        }
+
+        return $perMatch * $matchCount;
+    }
+
+    /** Public pricing table so the UI can show the exact amount before submitting. */
+    public function publicConfig(): array
+    {
+        return [
+            'slots'              => self::PERIODS,
+            'slot_prices'        => array_map('intval', config('ads.general_slot_prices', [])),
+            'default_seconds'    => (int) config('ads.default_image_seconds', 10),
+            'price_per_second'   => (int) config('ads.price_per_second', 10),
+            'max_matches'        => (int) config('ads.general_max_matches', 50),
+            'bid_base_prices'    => array_map('intval', config('ads.bid_base_prices', [])),
+            'slots_per_period'   => (int) config('ads.slots_per_period', 5),
+            'currency'           => 'KES',
+        ];
     }
 }

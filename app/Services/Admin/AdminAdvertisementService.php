@@ -6,13 +6,19 @@ use App\Models\AdEvent;
 use App\Models\Payment;
 use App\Models\Advertisement;
 use App\Services\AuditLogService;
+use App\Services\PaymentPurposeService;
+use App\Services\PaymentService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class AdminAdvertisementService
 {
-    public function __construct(private AuditLogService $audit) {}
+    public function __construct(
+        private AuditLogService $audit,
+        private PaymentService $payments,
+        private PaymentPurposeService $purposes,
+    ) {}
 
     public function paginate(Request $request): LengthAwarePaginator
     {
@@ -92,15 +98,42 @@ class AdminAdvertisementService
         ];
     }
 
+    /**
+     * Every payment, newest first, each with who paid and what it was for (`purpose`).
+     * Filters: status, type (subscription|advertisement), user_id, from, to, and `search`, which matches the
+     * payment id (full or the first characters), M-Pesa receipt, provider reference, phone, or the payer's name / email.
+     */
     public function paginatePayments(Request $request): LengthAwarePaginator
     {
-        return Payment::with(['user:id,name,email', 'advertisement:id,title'])
+        $idColumn = DB::getDriverName() === 'pgsql' ? 'CAST(id AS TEXT)' : 'id';
+
+        $page = Payment::with('user:id,name,email')
             ->when($request->query('status'),  fn ($q, $v) => $q->where('status', $v))
+            ->when($request->query('type'),    fn ($q, $v) => $q->where('type', $v))
             ->when($request->query('user_id'), fn ($q, $v) => $q->where('user_id', $v))
             ->when($request->query('from'),    fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
             ->when($request->query('to'),      fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
+            ->when(trim((string) $request->query('search')), function ($q, $term) use ($idColumn) {
+                $like = '%' . addcslashes($term, '%_\\') . '%';
+                $q->where(fn ($w) => $w
+                    ->whereRaw("{$idColumn} LIKE ?", [addcslashes($term, '%_\\') . '%'])
+                    ->orWhere('transaction_code', 'like', $like)
+                    ->orWhere('reference', 'like', $like)
+                    ->orWhere('phone', 'like', $like)
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', $like)->orWhere('email', 'like', $like)));
+            })
             ->latest()
-            ->paginate((int) $request->query('per_page', 20));
+            ->paginate(min((int) $request->query('per_page', 20), 100));
+
+        $purposes = $this->purposes->forPayments($page->items());
+
+        foreach ($page->items() as $payment) {
+            $payment->setAttribute('purpose', $purposes[$payment->id] ?? null);
+            // `notes` holds the provider's failure reason when a payment fails.
+            $payment->setAttribute('failure_reason', $payment->status === 'failed' ? $payment->notes : null);
+        }
+
+        return $page;
     }
 
     public function confirmPayment(Payment $payment, string $transactionCode, ?Request $request = null): Payment
@@ -113,13 +146,36 @@ class AdminAdvertisementService
             ], 409));
         }
 
-        $payment->markPaid($transactionCode);
+        if ($payment->status === 'refunded') {
+            abort(response()->json([
+                'success' => false,
+                'message' => 'Payment was refunded and cannot be confirmed.',
+                'data'    => null,
+            ], 409));
+        }
 
-        $this->audit->log('admin_payment_confirmed', 'payments', 'Admin confirmed ad payment',
-            ['payment_id' => $payment->id, 'transaction_code' => $transactionCode],
+        $code = trim($transactionCode);
+        if (Payment::where('transaction_code', $code)->where('id', '!=', $payment->id)->exists()) {
+            abort(response()->json([
+                'success' => false,
+                'message' => 'That M-Pesa reference is already recorded against another payment.',
+                'data'    => null,
+            ], 409));
+        }
+
+        // Goes through PaymentService so whatever the payment was for (ad, slot bids, plan) is switched on too —
+        // markPaid() alone would leave the customer paid but their ad still inactive.
+        $payment = $this->payments->confirm($payment, $code);
+
+        // `notes` still holds the old failure reason; replace it with who verified this.
+        $verifier = $request?->user();
+        $payment->update(['notes' => 'Verified by admin' . ($verifier ? " ({$verifier->name})" : '')]);
+
+        $this->audit->log('admin_payment_confirmed', 'payments', 'Admin confirmed payment',
+            ['payment_id' => $payment->id, 'transaction_code' => $code],
             $payment, $request);
 
-        return $payment->fresh()->load(['user', 'advertisement']);
+        return $payment->fresh()->load('user:id,name,email');
     }
 
     public function refundPayment(Payment $payment, ?Request $request = null): Payment
@@ -141,6 +197,7 @@ class AdminAdvertisementService
             'total'      => (clone $base)->sum('amount'),
             'today'      => (clone $base)->whereDate('paid_at', today())->sum('amount'),
             'this_month' => (clone $base)->whereMonth('paid_at', now()->month)->sum('amount'),
+            'month'      => (clone $base)->whereMonth('paid_at', now()->month)->sum('amount'), // key the admin UI reads
             'currency'   => 'KES',
             'by_method'      => (clone $base)
                 ->selectRaw('payment_method, SUM(amount) as total, COUNT(*) as count')

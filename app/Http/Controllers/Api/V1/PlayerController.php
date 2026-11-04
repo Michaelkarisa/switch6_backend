@@ -17,7 +17,7 @@ class PlayerController extends Controller
     /** POST /v1/players */
     public function store(StorePlayerRequest $request): JsonResponse
     {
-        $player = $this->players->create($request->validated());
+        $player = $this->players->create([...$request->validated(), 'author_id' => $request->user()->id]);
 
         return Api::created($player, 'Player added successfully', ['player_id' => $player->id]);
     }
@@ -25,7 +25,8 @@ class PlayerController extends Controller
     /** POST /v1/players/batch */
     public function batchStore(BatchStorePlayerRequest $request): JsonResponse
     {
-        $items = $request->validated();
+        $authorId = $request->user()->id;
+        $items = array_map(fn ($i) => [...$i, 'author_id' => $authorId], $request->validated());
         $added = $this->players->createMany($items);
 
         return Api::batch($added, count($items), 'players');

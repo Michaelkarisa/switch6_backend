@@ -117,6 +117,9 @@ class MatchBidService
             'minimum_next_bid'   => $this->minimumNextBid($matchId, $period),
             'deadline'           => $this->biddingDeadline($matchId, $period)?->toIso8601String(),
             'bidding_closed'     => ($deadline = $this->biddingDeadline($matchId, $period)) && now()->greaterThan($deadline),
+            // How many places this slot has and how many are already taken (open places = total - taken).
+            'slots_total'        => $slots = (int) config('ads.slots_per_period', 5),
+            'bids_count'         => min($slots, MatchBid::forPeriod($matchId, $period)->whereIn('status', ['pending', 'won'])->count()),
         ];
     }
 

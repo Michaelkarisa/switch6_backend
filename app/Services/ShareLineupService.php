@@ -33,7 +33,7 @@ class ShareLineupService
 
         $recipient = User::findOrFail($data['recepient_id']);
 
-        if (! $recipient->hasRole('broadcaster')) {
+        if (! $recipient->hasRole('broadcaster','api')) {
             throw ValidationException::withMessages([
                 'recepient_id' => ['Lineups can only be shared with broadcasters.'],
             ]);
@@ -176,7 +176,7 @@ class ShareLineupService
     /** Search broadcasters by name/email, for the "share with" picker. */
     public function searchBroadcasters(string $query, ?string $excludeUserId = null): Collection
     {
-        return User::role('broadcaster')
+        return User::role('broadcaster','api')
             ->when($excludeUserId, fn ($q) => $q->where('id', '!=', $excludeUserId))
             ->when($query !== '', function ($q) use ($query) {
                 $q->where(function ($inner) use ($query) {
