@@ -32,7 +32,7 @@ class MatchBidController extends Controller
     public function basePrice(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'period' => ['required', 'string', 'in:before_match,halftime,fulltime'],
+            'period' => ['required', 'string', 'in:before_match,first_half,halftime,second_half,fulltime'],
         ]);
 
         return Api::success(['period' => $data['period'], 'base_price' => $this->bids->basePrice($data['period'])], 'Base price fetched successfully');
@@ -43,7 +43,7 @@ class MatchBidController extends Controller
     {
         $data = $request->validate([
             'match_id' => ['required', 'uuid', 'exists:matches,id'],
-            'period'   => ['required', 'string', 'in:before_match,halftime,fulltime'],
+            'period'   => ['required', 'string', 'in:before_match,first_half,halftime,second_half,fulltime'],
         ]);
 
         $status = $this->bids->auctionStatus($data['match_id'], $data['period']);
@@ -56,7 +56,11 @@ class MatchBidController extends Controller
     {
         $data = $request->validate([
             'title'               => ['required', 'string', 'max:150'],
-            'file_type'           => ['required', 'string', 'in:image'],
+            'ad_format'           => ['required', 'string', 'in:image'],   // bid slots are images only (no video, no banners)
+            'width'               => ['nullable', 'integer', 'min:1', 'max:8000'],
+            'height'              => ['nullable', 'integer', 'min:1', 'max:8000'],
+            'banner_type'         => ['nullable', 'in:paybill,till,custom'],
+            'banner_details'      => ['nullable', 'array'],
             'file'                => ['required_without:file_path', 'file', 'max:51200'], // 50MB
             'file_path'           => ['required_without:file', 'string'],
             'target_tags'         => ['nullable', 'array'],
@@ -65,7 +69,7 @@ class MatchBidController extends Controller
             'details'             => ['nullable', 'array'],
             'bids'                => ['required', 'array', 'min:1'],
             'bids.*.match_id'     => ['required', 'uuid', 'exists:matches,id'],
-            'bids.*.period'       => ['required', 'string', 'in:before_match,halftime,fulltime'],
+            'bids.*.period'       => ['required', 'string', 'in:before_match,first_half,halftime,second_half,fulltime'],
             'bids.*.amount'       => ['required', 'integer', 'min:1'],
         ]);
 
@@ -89,7 +93,7 @@ class MatchBidController extends Controller
     {
         $data = $request->validate([
             'match_id' => ['required', 'uuid', 'exists:matches,id'],
-            'period'   => ['required', 'string', 'in:before_match,halftime,fulltime'],
+            'period'   => ['required', 'string', 'in:before_match,first_half,halftime,second_half,fulltime'],
         ]);
 
         $result = $this->bids->resolveSlots($data['match_id'], $data['period']);

@@ -16,9 +16,20 @@ class AdminAnalyticsController extends Controller
     ) {}
 
     /** GET /admin/dashboard */
-    public function dashboard(): JsonResponse
+    /** The platform overview, trimmed to what this admin's role may see (no money for content, no match data for finance). */
+    public function dashboard(Request $request): JsonResponse
     {
-        return $this->response->success($this->analytics->dashboard());
+        $data = $this->analytics->dashboard();
+        $user = $request->user();
+
+        if (! $user->hasAdminScope('finance')) {
+            unset($data['revenue'], $data['subscriptions']);
+        }
+        if (! $user->hasAdminScope('content')) {
+            unset($data['matches']);
+        }
+
+        return $this->response->success($data);
     }
 
     /** GET /admin/analytics/audit-logs */

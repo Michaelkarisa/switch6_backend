@@ -6,6 +6,8 @@ use App\Helpers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\League;
 use App\Services\Admin\AdminLeagueService;
+use App\Http\Requests\StoreLeagueRequest;
+use App\Http\Requests\UpdateLeagueRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,26 +20,14 @@ class AdminLeagueController extends Controller
         return Api::paginated($this->leagues->paginate($request), 'Leagues fetched successfully');
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreLeagueRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'name'       => 'required|string|max:255',
-            'leaguename' => 'nullable|string|max:255',
-            'type'       => 'required|string|max:100',
-        ]);
-
-        return Api::created($this->leagues->store($data, $request), 'League created successfully');
+        return Api::created($this->leagues->store($request->validated(), $request->allFiles(), $request->user()), 'League created successfully');
     }
 
-    public function update(Request $request, League $league): JsonResponse
+    public function update(UpdateLeagueRequest $request, League $league): JsonResponse
     {
-        $data = $request->validate([
-            'name'       => 'sometimes|string|max:255',
-            'leaguename' => 'nullable|string|max:255',
-            'type'       => 'sometimes|string|max:100',
-        ]);
-
-        return Api::success($this->leagues->update($league, $data, $request), 'League updated successfully');
+        return Api::success($this->leagues->update($league, $request->validated(), $request->allFiles(), $request), 'League updated successfully');
     }
 
     public function destroy(Request $request, League $league): JsonResponse

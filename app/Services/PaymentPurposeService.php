@@ -18,7 +18,9 @@ class PaymentPurposeService
 {
     private const PERIOD_LABEL = [
         'before_match' => 'Before the match',
+        'first_half'   => 'First half',
         'halftime'     => 'Halftime',
+        'second_half'  => 'Second half',
         'fulltime'     => 'Full time',
     ];
 
@@ -72,11 +74,20 @@ class PaymentPurposeService
             ];
         });
 
+        // One-match passes.
+        \App\Models\MatchPass::whereIn('payment_id', $ids)->with(['plan:id,name', 'match.homeClub:id,name', 'match.awayClub:id,name'])->get()->each(function ($pass) use (&$out) {
+            $out[$pass->payment_id] = [
+                'kind'   => 'subscription',
+                'label'  => ($pass->plan->name ?? 'Plan') . ' match pass',
+                'detail' => trim(($pass->match?->homeClub?->name ?? '') . ' vs ' . ($pass->match?->awayClub?->name ?? ''), ' vs') . ' · ' . $pass->quality . 'p',
+            ];
+        });
+
         // Nothing points at it any more (e.g. the ad was force-deleted): say what we still know.
         foreach ($payments as $p) {
             $out[$p->id] ??= [
-                'kind'   => $p->type === 'subscription' ? 'subscription' : 'advertisement',
-                'label'  => $p->type === 'subscription' ? 'Plan subscription' : 'Advertisement (no longer available)',
+                'kind'   => in_array($p->type, ['subscription', 'match_pass'], true) ? 'subscription' : 'advertisement',
+                'label'  => $p->type === 'subscription' ? 'Plan subscription' : ($p->type === 'match_pass' ? 'Match pass' : 'Advertisement (no longer available)'),
                 'detail' => null,
             ];
         }

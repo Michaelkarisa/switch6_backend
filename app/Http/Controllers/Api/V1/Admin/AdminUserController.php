@@ -35,6 +35,13 @@ class AdminUserController extends Controller
             'camera'   => ['sometimes', 'integer'],
         ]);
 
+        // Only a super admin may hand out (or strip) an admin role; that lives in /admin/admins.
+        $touchesAdminRole = (isset($data['role']) && in_array($data['role'], User::ADMIN_ROLES, true))
+            || $user->isAnyAdmin();
+        if ($touchesAdminRole && ! $request->user()->isSuperAdmin()) {
+            return Api::forbidden('Only a super admin can change admin accounts.');
+        }
+
         return Api::success($this->users->update($user, $data, $request), 'User updated successfully');
     }
 

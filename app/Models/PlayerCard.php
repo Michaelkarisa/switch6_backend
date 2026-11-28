@@ -4,6 +4,8 @@ namespace App\Models;
 
 class PlayerCard extends BaseUuidModel
 {
+    protected $table = 'player_cards';
+
     protected $fillable = [
         'league_id',
         'match_id',

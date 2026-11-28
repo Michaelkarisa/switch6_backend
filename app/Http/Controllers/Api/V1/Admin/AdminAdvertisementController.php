@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
+use App\Models\PaymentVerification;
+use App\Services\PaymentVerificationService;
 use App\Models\Advertisement;
 use App\Services\Admin\AdminAdvertisementService;
 use App\Services\ApiResponseService as Api;
@@ -74,14 +76,38 @@ class AdminAdvertisementController extends Controller
         return Api::success($this->service->revenueBreakdown(), 'Revenue fetched successfully');
     }
 
-    public function confirmPayment(Request $request, Payment $payment): JsonResponse
+    /** POST /v1/admin/payments/{payment}/verify  { reference } — ask M-Pesa about a customer's receipt. */
+    public function verifyPayment(Request $request, Payment $payment, PaymentVerificationService $verifications): JsonResponse
     {
-        $data = $request->validate(['transaction_code' => ['required', 'string', 'max:100']]);
-        return Api::success($this->service->confirmPayment($payment, $data['transaction_code'], $request), 'Payment confirmed');
+        $data = $request->validate(['reference' => ['required', 'string', 'max:40']]);
+
+        return Api::success($verifications->present($verifications->start($payment, $data['reference'], $request->user())), 'Reference check started');
+    }
+
+    /** GET /v1/admin/payments/{payment}/verifications/{verification} — poll while it is still pending. */
+    public function verification(Payment $payment, string $verification, PaymentVerificationService $verifications): JsonResponse
+    {
+        $v = PaymentVerification::where('payment_id', $payment->id)->findOrFail($verification);
+
+        return Api::success($verifications->present($v), 'Verification fetched successfully');
+    }
+
+    /** Confirm by hand: only a receipt that was verified first (or, if M-Pesa couldn't confirm it, one the admin acknowledged). */
+    public function confirmPayment(Request $request, Payment $payment, PaymentVerificationService $verifications): JsonResponse
+    {
+        $data = $request->validate([
+            'transaction_code'        => ['required', 'string', 'max:100'],
+            'acknowledge_unconfirmed' => ['nullable', 'boolean'],
+        ]);
+        $verifications->assertConfirmable($payment, $data['transaction_code'], (bool) ($data['acknowledge_unconfirmed'] ?? false));
+
+        return Api::success($this->service->confirmPayment($payment, PaymentVerificationService::normaliseReceipt($data['transaction_code']), $request), 'Payment confirmed');
     }
 
     public function refundPayment(Request $request, Payment $payment): JsonResponse
     {
-        return Api::success($this->service->refundPayment($payment, $request), 'Payment refunded');
+        $r = $this->service->refundPayment($payment, $request->user());
+
+        return Api::success($r['payment'], 'Payment refunded', ['refunded' => $r['refunded'], 'fee_kept' => $r['fee_kept']]);
     }
 }

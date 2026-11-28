@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MatchPossession extends BaseAppendOnlyModel
 {
+    protected $table = 'match_possessions';
+
     use HasFactory;
 
     /**

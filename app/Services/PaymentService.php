@@ -23,7 +23,7 @@ use Illuminate\Validation\ValidationException;
  */
 class PaymentService
 {
-    public function __construct(private AuditLogService $audit) {}
+    public function __construct(private AuditLogService $audit, private NotificationService $notifications) {}
 
     public function pay(User $user, array $data): string
     {
@@ -107,7 +107,8 @@ class PaymentService
 
             Advertisement::where('payment_id', $payment->id)->where('status', 'payment_failed')->update(['status' => 'pending']);
             UserPlanSubscription::where('payment_id', $payment->id)->where('status', 'payment_failed')->update(['status' => 'inactive']);
-            $payment->matchBids()->where('status', 'refunded')->update(['status' => 'pending_payment']);
+            $payment->matchBids()->where('status', 'payment_failed')->update(['status' => 'pending_payment']);
+            $payment->leagueBids()->where('status', 'payment_failed')->update(['status' => 'pending_payment']);
 
             // Logged now (not just by the queued job) so a status poll straight after this call sees
             // "in flight" and not the previous attempt's 'failed'.
@@ -157,6 +158,9 @@ class PaymentService
             'transaction_code' => $transactionCode,
         ]);
 
+        // Local record first (the bell), whatever happens with external services.
+        $this->notifications->notifyPayment($payment->fresh(), 'pending', 'completed');
+
         return $payment->fresh();
     }
 
@@ -174,7 +178,9 @@ class PaymentService
         // doesn't sit forever as "pending_payment" / "pending".
         Advertisement::where('payment_id', $payment->id)->update(['status' => 'payment_failed']);
         UserPlanSubscription::where('payment_id', $payment->id)->update(['status' => 'payment_failed']);
-        $payment->matchBids()->update(['status' => 'refunded']);
+        // Nothing was charged, so there is nothing to refund: the bids simply didn't go through.
+        $payment->matchBids()->update(['status' => 'payment_failed']);
+        $payment->leagueBids()->update(['status' => 'payment_failed']);
 
         $this->audit->log(
             'failed',
@@ -183,6 +189,8 @@ class PaymentService
             ['payment_id' => $payment->id, 'reason' => $reason],
             userId: $payment->user_id,
         );
+
+        $this->notifications->notifyPayment($payment->fresh(), 'pending', 'failed', $reason ?: null);
 
         return $payment->fresh();
     }
@@ -218,6 +226,7 @@ class PaymentService
         match ($payment->type) {
             'advertisement' => $this->activateAdvertisement($payment),
             'subscription'  => $this->activateSubscription($payment),
+            'match_pass'    => $this->activateMatchPass($payment),
             default => Log::warning('Payment confirmed with unknown type', ['payment_id' => $payment->id, 'type' => $payment->type]),
         };
     }
@@ -233,7 +242,7 @@ class PaymentService
         }
 
         // Bid campaign: one payment can cover several match_bids rows.
-        $bids = $payment->matchBids()->get();
+        $bids = $payment->matchBids()->get()->concat($payment->leagueBids()->get());
 
         if ($bids->isNotEmpty()) {
             $bids->each(fn ($bid) => $bid->update(['status' => 'pending']));
@@ -244,6 +253,16 @@ class PaymentService
                 Mail::to($bidAd->user->email)->queue(new AdslotPaymentEmail($bidAd));
             }
         }
+    }
+
+    /** Payment confirmed: the match is unlocked. Safe to run twice. */
+    private function activateMatchPass(Payment $payment): void
+    {
+        $pass = \App\Models\MatchPass::where('payment_id', $payment->id)->first();
+        if (! $pass || $pass->status === 'active') {
+            return;
+        }
+        $pass->update(['status' => 'active', 'activated_at' => now()]);
     }
 
     private function activateSubscription(Payment $payment): void
@@ -270,5 +289,46 @@ class PaymentService
         });
 
         Mail::to($sub->user->email)->queue(new SubscriptionEmail($sub->fresh()));
+    }
+
+    /**
+     * Daraja's STK callback. The only place a payment becomes 'completed'. Always safe to call twice.
+     * Returns nothing: the controller always answers 200 so Daraja never retries a payload we can't resolve.
+     */
+    public function handleMpesaCallback(array $payload): void
+    {
+        $callback = data_get($payload, 'Body.stkCallback', []);
+        $checkoutRequestId = $callback['CheckoutRequestID'] ?? null;
+
+        if (! $checkoutRequestId) {
+            Log::warning('mpesa callback: missing CheckoutRequestID', ['payload' => $payload]);
+
+            return;
+        }
+
+        $payment = Payment::where('reference', $checkoutRequestId)->first();
+        if (! $payment) {
+            Log::warning('mpesa callback: no matching payment for reference', ['reference' => $checkoutRequestId]);
+
+            return;
+        }
+
+        $status = ((int) ($callback['ResultCode'] ?? 1)) === 0 ? 'completed' : 'failed';
+
+        $items = collect(data_get($callback, 'CallbackMetadata.Item', []))
+            ->filter(fn ($item) => isset($item['Name']))
+            ->mapWithKeys(fn ($item) => [$item['Name'] => $item['Value'] ?? null]);
+        $transactionCode = $items->get('MpesaReceiptNumber');
+
+        \App\Models\Transaction::create([
+            'payment_id' => $payment->id, 'status' => $status, 'reference' => $checkoutRequestId,
+            'transaction_code' => $transactionCode, 'provider' => 'mpesa', 'metadata' => $payload,
+        ]);
+
+        $payment->paymentStatus();
+
+        $status === 'completed'
+            ? $this->confirm($payment, $transactionCode ?? $checkoutRequestId)
+            : $this->fail($payment, $callback['ResultDesc'] ?? 'Payment failed or was cancelled');
     }
 }

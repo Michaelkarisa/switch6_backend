@@ -61,3 +61,21 @@ Schedule::command('ads:prune-events --days=90')
     ->onFailure(function () {
         \Illuminate\Support\Facades\Log::error('Scheduled ads:prune-events failed.');
     });
+// ── Idempotency keys ──────────────────────────────────────────────────────
+// Drop expired idempotency records so the table doesn't grow forever.
+Schedule::call(fn () => \App\Models\IdempotencyKey::where('expires_at', '<', now())->delete())
+    ->name('idempotency:prune')
+    ->hourly();
+
+// General campaigns end after their chosen number of matches; league campaigns end with the league season.
+Schedule::command('ads:close-finished-campaigns')->hourly()->withoutOverlapping();
+
+// ── Ad slot reminders ─────────────────────────────────────────────────────
+// Eligible advertisers hear when slots open and when they close in 7 days, today or 4 hours.
+// Every 10 minutes so the 4-hour notice lands close to the mark; each stage is sent once per match/league.
+Schedule::command('ads:notify-slots')->everyTenMinutes()->withoutOverlapping()->runInBackground()
+    ->onFailure(fn () => \Illuminate\Support\Facades\Log::error('Scheduled ads:notify-slots failed.'));
+
+// League fixtures: scores are averaged from the linked broadcaster matches when they complete; this catches later goal corrections.
+Schedule::command('leagues:sync-fixtures')->hourly()->withoutOverlapping()->runInBackground()
+    ->onFailure(fn () => \Illuminate\Support\Facades\Log::error('Scheduled leagues:sync-fixtures failed.'));

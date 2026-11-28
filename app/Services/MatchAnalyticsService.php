@@ -32,21 +32,35 @@ class MatchAnalyticsService
 
     // ──────────────────────────────────────────────────────────────
 
+    /** match_views rows are viewer snapshots: (platform, minute, view_count). Sum per minute = audience at that minute. */
+    private function perMinute(MatchModel $match): \Illuminate\Support\Collection
+    {
+        return DB::table('match_views')
+            ->where('match_id', $match->id)
+            ->selectRaw('minute, SUM(view_count) as views')
+            ->groupBy('minute')
+            ->orderBy('minute')
+            ->get()
+            ->map(fn ($r) => ['minute' => (int) $r->minute, 'views' => (int) $r->views]);
+    }
+
     private function overview(MatchModel $match): array
     {
-        $totalViews  = DB::table('match_views')->where('match_id', $match->id)->count();
-        $adEvents    = AdEvent::where('match_id', $match->id);
+        $perMinute  = $this->perMinute($match);
+        $adEvents   = AdEvent::where('match_id', $match->id);
+        $totalViews = (int) $perMinute->sum('views');
 
         return [
             'match_id'        => $match->id,
-            'status'          => $match->status,
-            'home_club'       => $match->homeClub?->name,
-            'away_club'       => $match->awayClub?->name,
-            'league'          => $match->league?->name,
-            'match_date'      => $match->match_date?->toDateTimeString(),
-            'home_score'      => $match->home_score,
-            'away_score'      => $match->away_score,
+            'status'          => (string) $match->status,
+            'home_club'       => $match->homeClub?->name ?? '',
+            'away_club'       => $match->awayClub?->name ?? '',
+            'league'          => $match->league?->name ?? 'Friendly',
+            'match_date'      => $match->match_date?->toDateTimeString() ?? '',
+            'home_score'      => (int) $match->home_score,
+            'away_score'      => (int) $match->away_score,
             'total_views'     => $totalViews,
+            'unique_views'    => (int) ($perMinute->max('views') ?? 0),   // peak concurrent audience
             'anonymous_views' => $totalViews,
             'total_ad_events' => (clone $adEvents)->count(),
             'ad_impressions'  => (clone $adEvents)->where('event_type', 'injected')->count(),
@@ -55,35 +69,20 @@ class MatchAnalyticsService
 
     private function viewerMetrics(MatchModel $match): array
     {
-        $base = DB::table('match_views')->where('match_id', $match->id);
-
-        // Peak: minute with the most view rows
-        $peakRow = (clone $base)->whereNotNull('view_count')
-            ->selectRaw('view_count, COUNT(*) as cnt')
-            ->groupBy('view_count')
-            ->orderByDesc('cnt')
-            ->first();
+        $perMinute = $this->perMinute($match);
+        $sum = fn (int $from, int $to) => (int) $perMinute->filter(fn ($r) => $r['minute'] >= $from && $r['minute'] <= $to)->sum('views');
 
         return [
-            'peak_views'           => $peakRow ? $peakRow->cnt : 0,
-            'views_first_half'     => (clone $base)->whereBetween('view_count', [0, 45])->count(),
-            'views_second_half'    => (clone $base)->whereBetween('view_count', [46, 90])->count(),
-            'views_extra_time'     => (clone $base)->where('view_count', '>', 90)->count(),
+            'peak_views'        => (int) ($perMinute->max('views') ?? 0),
+            'views_first_half'  => $sum(0, 45),
+            'views_second_half' => $sum(46, 90),
+            'views_extra_time'  => $sum(91, 999),
         ];
     }
 
     private function viewerTimeline(MatchModel $match): array
     {
-        return DB::table('match_views')
-            ->where('match_id', $match->id)
-            ->whereNotNull('view_count')
-            ->selectRaw('view_count, COUNT(*) as views')
-            ->groupBy('view_count')
-            ->orderBy('view_count')
-            ->get()
-            ->map(fn ($r) => ['view_count' => $r->view_count, 'views' => $r->view_count])
-            ->values()
-            ->toArray();
+        return $this->perMinute($match)->values()->all();
     }
 
     private function adMetrics(MatchModel $match): array
@@ -116,7 +115,7 @@ class MatchAnalyticsService
             'completion_rate_pct'  => $plays > 0       ? round($completed / $plays * 100, 1)    : 0,
             'total_play_time_secs' => (int) ($totalPlayTime ?? 0),
             'by_period'            => $byPeriod,
-            'by_platform'          => $byPlatform,
+            'by_platform'          => (object) $byPlatform->all(),
         ];
     }
 
@@ -153,37 +152,20 @@ class MatchAnalyticsService
     private function engagementBreakdown(MatchModel $match): array
     {
         $segments = [
-            '0-15'  => [0,  15],
-            '16-30' => [16, 30],
-            '31-45' => [31, 45],
-            '46-60' => [46, 60],
-            '61-75' => [61, 75],
-            '76-90' => [76, 90],
-            '90+'   => [91, 999],
+            '0-15' => [0, 15], '16-30' => [16, 30], '31-45' => [31, 45], '46-60' => [46, 60],
+            '61-75' => [61, 75], '76-90' => [76, 90], '90+' => [91, 999],
         ];
+        $perMinute = $this->perMinute($match);
 
         return collect($segments)->map(fn ($range, $label) => [
             'segment' => $label,
-            'views' => DB::table('match_views')
-                ->where('match_id', $match->id)
-                ->whereBetween('view_count', $range)
-                ->count(),
-        ])->values()->toArray();
+            'views'   => (int) $perMinute->filter(fn ($r) => $r['minute'] >= $range[0] && $r['minute'] <= $range[1])->sum('views'),
+        ])->values()->all();
     }
 
     private function peakMinutes(MatchModel $match): array
     {
-        return DB::table('match_views')
-            ->where('match_id', $match->id)
-            ->whereNotNull('view_count')
-            ->selectRaw('view_count, COUNT(*) as views')
-            ->groupBy('view_count')
-            ->orderByDesc('views')
-            ->limit(5)
-            ->get()
-            ->map(fn ($r) => ['view_count' => $r->view_count, 'views' => $r->view_count])
-            ->values()
-            ->toArray();
+        return $this->perMinute($match)->sortByDesc('views')->take(5)->values()->all();
     }
 
     private function deviceSplit(MatchModel $match): array
@@ -219,10 +201,7 @@ class MatchAnalyticsService
 
         arsort($browsers);
 
-        return ['devices' => $devices, 'browsers' => $browsers];
+        return ['devices' => (object) $devices, 'browsers' => (object) $browsers];
     }
 
-    public function matchRevenue(){
-        
-    }
 }

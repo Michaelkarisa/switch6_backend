@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\Login;
 use App\Models\User;
+use App\Models\AdvertiserProfile;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 class AuthService
@@ -12,19 +15,27 @@ class AuthService
 
     public function register(array $data): array
     {
-        $user = User::create([
-            ...$data,
-            'password' => Hash::make($data['password']),
-            'status'   => 'active',
-        ]);
+        // Public sign-up can only ever produce a broadcaster or an advertiser.
+        $role = in_array($data['role'] ?? null, ['broadcaster', 'advertiser'], true) ? $data['role'] : 'broadcaster';
 
-        // Assign Spatie role based on submitted role field
-        $role = $data['role'] ?? 'broadcaster';
-        if (in_array($role, ['broadcaster', 'advertiser', 'admin', 'superadmin'], true)) {
+        $user = DB::transaction(function () use ($data, $role) {
+            $user = User::create([
+                'name'      => $data['name'],
+                'email'     => $data['email'],
+                'phone'     => $data['phone'],
+                'game_type' => 'football',
+                'role'      => $role,
+                'password'  => Hash::make($data['password']),
+                'status'    => 'active',
+            ]);
             $user->assignRole($role);
-        } else {
-            $user->assignRole('broadcaster');
-        }
+
+            if ($role === 'advertiser') {
+                $this->createAdvertiserProfile($user, $data);
+            }
+
+            return $user;
+        });
 
         $token = $user->createToken('api-token')->plainTextToken;
 
@@ -37,6 +48,24 @@ class AuthService
             'token' => $token,
             'user'  => $this->userPayload($user),
         ];
+    }
+
+    private function createAdvertiserProfile(User $user, array $data): AdvertiserProfile
+    {
+        $licensePath = ($data['license_file'] ?? null) instanceof UploadedFile
+            ? $data['license_file']->store('licenses', 'public')
+            : null;
+
+        return AdvertiserProfile::create([
+            'user_id'             => $user->id,
+            'business_name'       => $data['business_name'],
+            'category'            => $data['category'],
+            'advertising_summary' => $data['advertising_summary'],
+            'website'             => $data['website'] ?? null,
+            'license_number'      => $data['license_number'] ?? null,
+            'license_path'        => $licensePath,
+            'policy_accepted_at'  => now(),
+        ]);
     }
 
     public function login(array $data): array
@@ -120,6 +149,8 @@ class AuthService
      */
     private function userPayload(User $user): array
     {
+        $profile = $user->hasRole('advertiser') ? $user->advertiserProfile : null;
+
         return [
             'id'     => $user->id,
             'name'   => $user->name,
@@ -131,6 +162,24 @@ class AuthService
             'camera' => $this->cameras($user),
             'quality'=> $this->quality($user),
             'game_type' => $user->game_type,
+            'admin_scopes' => array_values(array_filter([
+                $user->hasAdminScope('finance') && $user->isAnyAdmin() ? 'finance' : null,
+                $user->hasAdminScope('content') && $user->isAnyAdmin() ? 'content' : null,
+                $user->isSuperAdmin() ? 'super' : null,
+            ])),
+            'ads_enabled' => $user->hasRole('broadcaster') ? $user->planAllows('ads_enabled') : null,
+            'advertiser'  => $profile ? [
+                'business_name'     => $profile->business_name,
+                'category'          => $profile->category,
+                'category_label'    => $profile->category_label,
+                'requires_license'  => $profile->requires_license,
+                'license_verified'  => $profile->license_verified_at !== null,
+                'can_advertise'     => $profile->canAdvertise(),
+                'vetting_status'    => $profile->vetting_status,
+                'blocked_reason'    => $profile->blockedReason(),
+                'is_league_sponsor' => $profile->is_league_sponsor,
+                'league_sponsor_requested' => $profile->league_sponsor_requested_at !== null,
+            ] : null,
         ];
     }
 

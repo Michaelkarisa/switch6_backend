@@ -18,11 +18,11 @@ class AdminUserService
 
         return User::query()
             ->when($showDeleted, fn ($q) => $q->onlyTrashed())
-            ->when($request->query('search'), fn ($q, $s) =>
-                $q->where('name', 'like', "%{$s}%")
+            ->when($request->query('search'), fn ($q, $s) => $q->where(fn ($w) =>
+                $w->where('name', 'like', "%{$s}%")
                   ->orWhere('email', 'like', "%{$s}%")
                   ->orWhere('phone', 'like', "%{$s}%")
-            )
+            ))
             ->when($request->query('status'), fn ($q, $s) => $q->where('status', $s))
             ->when($request->query('role'),   fn ($q, $r) => $q->where('role', $r))
             ->withCount(['matches', 'subscriptions'])

@@ -16,11 +16,17 @@ class MatchBid extends BaseUuidModel
         'amount',
         'currency',
         'status',
+        'fee_amount',
+        'refund_amount',
+        'refunded_at',
     ];
 
     protected $casts = [
         'amount'    => 'integer',
         'slot_rank' => 'integer',
+        'fee_amount' => 'integer',
+        'refund_amount' => 'integer',
+        'refunded_at' => 'datetime',
     ];
 
     public function ad()

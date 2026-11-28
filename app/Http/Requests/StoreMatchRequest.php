@@ -69,6 +69,12 @@ class StoreMatchRequest extends FormRequest
                 'nullable',
                 'exists:leagues,id',
             ],
+
+            // League fixture: created by the league manager, auto-creates each club's own match.
+            'is_league_fixture' => ['nullable', 'boolean'],
+
+            // Optional: reference the league's official match at the same date and time.
+            'league_match_id' => ['nullable', 'uuid', 'exists:matches,id'],
         ];
     }
 }

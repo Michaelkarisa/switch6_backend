@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class BroadcasterRank extends BaseAppendOnlyModel
 {
+    protected $table = 'broadcaster_ranks';
+
     use HasFactory;
 
     /**

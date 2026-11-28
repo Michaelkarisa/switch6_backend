@@ -24,28 +24,10 @@ class AdminNotificationController extends Controller
             'user_ids.*' => ['uuid', 'exists:users,id'],
         ]);
 
-        $query = User::query();
+        $count = $this->notifications->broadcast($data, $data['title'], $data['body']);
 
-        if (! empty($data['user_ids'])) {
-            $query->whereIn('id', $data['user_ids']);
-        } else {
-            $query->when($data['role']   ?? null, fn ($q, $r) => $q->where('role', $r));
-            $query->when($data['status'] ?? null, fn ($q, $s) => $q->where('status', $s));
-        }
-
-        $users = $query->get();
-
-        if ($users->isEmpty()) {
-            return Api::notFound('No users matched the given filters');
-        }
-
-        $this->notifications->notifyUsers($users, [
-            'title' => $data['title'],
-            'body'  => $data['body'],
-        ]);
-
-        return Api::success(null, 'Notification broadcast successfully', [
-            'recipient_count' => $users->count(),
-        ]);
+        return $count === 0
+            ? Api::notFound('No users matched the given filters')
+            : Api::success(null, 'Notification broadcast successfully', ['recipient_count' => $count]);
     }
 }

@@ -17,15 +17,35 @@ class PlanController extends Controller
     /** GET /v1/plans */
     public function index(): JsonResponse
     {
-        $plans = Plan::where('is_active', true)->orderBy('price')->get();
-
-        return Api::success($plans, 'Plans fetched successfully');
+        return Api::success($this->subscriptions->activePlans(), 'Plans fetched successfully');
     }
 
     /** GET /v1/plans/{plan} */
     public function show(Plan $plan): JsonResponse
     {
         return Api::success($plan, 'Plan fetched successfully');
+    }
+
+    /** POST /v1/match-passes  { match_id, plan_id, quality, method, details } — pay for one match */
+    public function buyMatchPass(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'match_id' => ['required', 'uuid', 'exists:matches,id'],
+            'plan_id'  => ['required', 'uuid', 'exists:plans,id'],
+            'quality'  => ['nullable', 'integer', 'in:480,720,1080,1440,2160'],
+            'method'   => ['nullable', 'string', 'max:30'],
+            'details'  => ['nullable', 'array'],
+        ]);
+
+        $result = $this->subscriptions->buyMatchPass($request->user(), $data);
+
+        return Api::created($result['data'], $result['message']);
+    }
+
+    /** GET /v1/match-passes — my passes */
+    public function matchPasses(Request $request): JsonResponse
+    {
+        return Api::success($this->subscriptions->passes($request->user()), 'Match passes fetched successfully');
     }
 
     /** POST /v1/plans/{plan}/subscribe */

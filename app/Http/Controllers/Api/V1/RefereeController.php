@@ -26,7 +26,7 @@ class RefereeController extends Controller
     /** POST /v1/referee */
     public function store(StoreRefereeRequest $request): JsonResponse
     {
-        $referee = $this->referees->create($request->validated());
+        $referee = $this->referees->create([...$request->validated(), 'author_id' => $request->user()->id], $request->allFiles());
 
         return Api::created($referee, 'Referee added successfully', ['referee_id' => $referee->id]);
     }

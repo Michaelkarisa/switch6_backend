@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\LeagueBidService;
 use App\Services\MatchBidService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -18,12 +19,19 @@ class ResolveExpiredBidAuctions extends Command
 
     protected $description = 'Resolve bid auctions whose 1-hour bidding window has closed.';
 
-    public function handle(MatchBidService $bids): int
+    public function handle(MatchBidService $bids, LeagueBidService $leagueBids): int
     {
         $expired = $bids->expiredAuctions();
 
+        $expiredLeague = $leagueBids->expiredAuctions();
+
+        foreach ($expiredLeague as $row) {
+            $result = $leagueBids->resolveSlots($row->league_id, $row->period);
+            $this->line("League {$row->league_id} ({$row->period}): won={$result['won']} lost={$result['lost']}");
+        }
+
         if ($expired->isEmpty()) {
-            $this->info('No expired auctions to resolve.');
+            $this->info($expiredLeague->isEmpty() ? 'No expired auctions to resolve.' : 'League auctions resolved.');
 
             return self::SUCCESS;
         }

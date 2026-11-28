@@ -6,14 +6,15 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Database\Seeders\Concerns\PicksSeedUsers;
 
 class ClubSeeder extends Seeder
 {
+    use PicksSeedUsers;
     
     public function run(): void
     {
-         $users    = DB::table('users')->pluck('id', 'email');
-         $authorId = $users['michaelkarisa49@gmail.com'];
+
 
         $clubs = [
             [
@@ -26,7 +27,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Nyayo National Stadium',
                 'jersey_color' => 0x00FF00, // green
                 'logo_url'     => null,
-                'author_id'    =>$authorId,
+                'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -40,7 +42,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Kasarani Stadium',
                 'jersey_color' => 0x0000FF, // blue
                 'logo_url'     => null,
-                  'author_id'    =>$authorId,
+                  'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -54,7 +57,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Ruaraka Grounds',
                 'jersey_color' => 0xFFD700, // gold
                 'logo_url'     => null,
-                'author_id'    =>$authorId,
+                'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -68,7 +72,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Bukhungu Stadium',
                 'jersey_color' => 0xFF0000, // red
                 'logo_url'     => null,
-                'author_id'    =>$authorId,
+                'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -82,7 +87,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Mathare Social Hall',
                 'jersey_color' => 0x800080, // purple
                 'logo_url'     => null,
-                'author_id'    =>$authorId,
+                'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],
@@ -96,7 +102,8 @@ class ClubSeeder extends Seeder
                 'stadium'      => 'Ulinzi Sports Complex',
                 'jersey_color' => 0x008080, // teal
                 'logo_url'     => null,
-                'author_id'    =>$authorId,
+                'author_id'    => $this->broadcasterId(),
+                'edit_policy'  => $this->oneOf(['owner', 'owner', 'selected', 'any']),
                 'created_at'   => now(),
                 'updated_at'   => now(),
             ],

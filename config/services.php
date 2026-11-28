@@ -46,8 +46,21 @@ return [
         'shortcode' => env('MPESA_SHORTCODE'),
         'passkey' => env('MPESA_PASSKEY'),
         'callback_url' => env('MPESA_CALLBACK_URL'),
+        // Receipt look-up (Transaction Status API), used to verify a customer's M-Pesa reference before confirming a
+        // payment by hand. Without an initiator + credential the check says "can't confirm" and the admin checks the statement.
+        'initiator' => env('MPESA_INITIATOR'),                              // API operator username
+        'security_credential' => env('MPESA_SECURITY_CREDENTIAL'),          // the initiator password, encrypted with Safaricom's certificate, base64
+        'initiator_password' => env('MPESA_INITIATOR_PASSWORD'),            // alternative: plain password + MPESA_CERT_PATH and we encrypt it
+        'cert_path' => env('MPESA_CERT_PATH'),
+        'verification_result_url' => env('MPESA_VERIFICATION_RESULT_URL'),  // https://your-api/v1/payments/mpesa/verification/result
+        'verification_timeout_url' => env('MPESA_VERIFICATION_TIMEOUT_URL'),// https://your-api/v1/payments/mpesa/verification/timeout
         'sandbox_base_url' => 'https://sandbox.safaricom.co.ke',
         'production_base_url' => 'https://api.safaricom.co.ke',
+    ],
+
+    // Shared secret the Rust media server sends as X-Media-Key when it posts a match's HLS replay URL.
+    'media_server' => [
+        'key' => env('MEDIA_SERVER_KEY'),
     ],
 
 ];

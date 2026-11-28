@@ -86,7 +86,7 @@ class PaymentController extends Controller
     {
         $user = $request->user();
 
-        if ($ownerId === $user->id || $user->hasRole('admin') || $user->hasRole('superadmin')) {
+        if ($ownerId === $user->id || $user->isAnyAdmin()) {
             return null;
         }
 

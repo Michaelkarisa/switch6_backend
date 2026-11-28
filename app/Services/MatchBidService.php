@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Bid-tab: ADVERTISERS ONLY bid for one of 5 ad slots per period
- * (before_match | halftime | fulltime) on a given match. Broadcasters
+ * (before_match | first_half | halftime | second_half | fulltime) on a given match. Broadcasters
  * cannot use this — they can only advertise on matches they created
  * themselves, which goes through the general-campaign self-advertise flow
  * instead (see AdvertisementService).
@@ -35,6 +35,9 @@ class MatchBidService
         private PaymentService  $payment,
         private AdPricingService $pricing,
         private MatchRevenueService $revenue,
+        private AdFormatService $formats,
+        private BidRefundService $refunds,
+        private NotificationService $notifications,
     ) {}
 
     /**
@@ -127,7 +130,7 @@ class MatchBidService
      * Create a bid campaign: one advertisement plus one match_bids row per
      * (match, period) being bid on, covered by a single payment for the
      * sum of every bid amount. Advertisers only — broadcasters are
-     * rejected here (they self-advertise via general campaigns instead).
+     * rejected here (they promote on their own matches with self ads).
      *
      * $data['bids'] = [['match_id' => ..., 'period' => ..., 'amount' => ...], ...]
      */
@@ -135,11 +138,22 @@ class MatchBidService
     {
         if ($user->hasRole('broadcaster')) {
             throw ValidationException::withMessages([
-                'bids' => ['Broadcasters can only advertise on matches they created — use the general campaign tab with self-advertise instead of the bid tab.'],
+                'bids' => ['Broadcasters cannot bid. You can advertise on your own matches with a self ad.'],
             ]);
         }
 
-        $this->pricing->assertBidFileTypeAllowed($data['file_type']);
+        $profile = $user->advertiserProfile;
+        if (! $profile || ! $profile->canAdvertise()) {
+            throw ValidationException::withMessages(['vetting' => [$profile?->blockedReason() ?? 'Complete your advertiser profile before bidding.']]);
+        }
+
+        $creative = $this->formats->resolve(
+            (string) ($data['ad_format'] ?? 'image'),
+            ($data['file'] ?? null) instanceof \Illuminate\Http\UploadedFile ? $data['file'] : null,
+            isset($data['width']) ? (int) $data['width'] : null,
+            isset($data['height']) ? (int) $data['height'] : null,
+        );
+        $this->pricing->assertBidFileTypeAllowed($creative['file_type']);
 
         if (empty($data['bids'])) {
             throw ValidationException::withMessages([
@@ -173,11 +187,17 @@ class MatchBidService
             $total += (int) $bid['amount'];
         }
 
-        return DB::transaction(function () use ($user, $data, $total) {
-            $ad = Advertisement::create([
+        // Processing fee on top of the bids, shown to the advertiser before they pay. Refunds return the full bid amount.
+        $refunds = app(BidRefundService::class);
+        $fee     = array_sum(array_map(fn ($b) => $refunds->feeFor((int) $b['amount']), $data['bids']));
+
+        return DB::transaction(function () use ($user, $data, $total, $fee, $refunds, $creative, $profile) {
+            $ad = Advertisement::create($creative + [
                 'user_id'        => $user->id,
                 'title'          => $data['title'],
-                'file_type'      => $data['file_type'],
+                'content_category' => $profile->category,
+                'banner_type'    => $creative['ad_format'] === 'banner' ? ($data['banner_type'] ?? 'custom') : null,
+                'banner_details' => $creative['ad_format'] === 'banner' ? ($data['banner_details'] ?? null) : null,
                 'file_path'      => $this->resolveFilePath($data),
                 'duration'       => (int) config('ads.default_image_seconds', 10),
                 'status'         => 'pending', // active once payment confirmed
@@ -187,7 +207,7 @@ class MatchBidService
             ]);
 
             $paymentId = $this->payment->pay($user, [
-                'amount'   => $total,
+                'amount'   => $total + $fee,   // bids + processing fee
                 'currency' => $data['currency'] ?? 'KES',
                 'details'  => $data['details'] ?? [],
                 'method'   => $data['method'] ?? 'mpesa',
@@ -210,6 +230,7 @@ class MatchBidService
                     'payment_id'       => $paymentId,
                     'period'           => $bid['period'],
                     'amount'           => $bid['amount'],
+                    'fee_amount'       => $refunds->feeFor((int) $bid['amount']),   // processing fee, not refundable
                     'currency'         => $data['currency'] ?? 'KES',
                     'status'           => 'pending_payment',
                 ]);
@@ -228,6 +249,8 @@ class MatchBidService
                 'advertisement' => $ad->fresh(),
                 'payment_id'    => $paymentId,
                 'total'         => $total,
+                'processing_fee' => $fee,
+                'payable'       => $total + $fee,
             ];
         });
     }
@@ -292,7 +315,13 @@ class MatchBidService
                 $bid->update(['status' => 'won', 'slot_rank' => $index + 1]);
             });
 
-            $losers->each(fn (MatchBid $bid) => $bid->update(['status' => 'lost']));
+            $losers->each(function (MatchBid $bid) {
+                $bid->update(['status' => 'lost']);
+                // A losing bid gets 95% back; the 5% bid cost is never refunded.
+                $this->refunds->refundBid($bid, 'Bid did not win a slot');
+            });
+
+            $winners->each(fn (MatchBid $bid) => $this->tell($bid, 'Bid won', 'You won a slot on a match.', 'success'));
 
             if ($winners->isNotEmpty()) {
                 $this->audit->log(
@@ -307,5 +336,12 @@ class MatchBidService
 
             return ['won' => $winners->count(), 'lost' => $losers->count()];
         });
+    }
+
+    private function tell(MatchBid $bid, string $title, string $message, string $kind): void
+    {
+        if ($bid->user_id && ($user = \App\Models\User::find($bid->user_id))) {
+            $this->notifications->notifyUser($user, ['type' => 'bid.' . strtolower(str_replace(' ', '.', $title)), 'kind' => $kind, 'title' => $title, 'message' => $message, 'match_id' => $bid->match_id]);
+        }
     }
 }

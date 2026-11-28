@@ -84,6 +84,21 @@ class AdminPlanService
             ['plan_id' => $id], null, $request);
     }
 
+    public function restorePlanById(string $id, ?Request $request = null): Plan
+    {
+        return $this->restorePlan(Plan::onlyTrashed()->findOrFail($id), $request);
+    }
+
+    public function forceDeletePlanById(string $id, ?Request $request = null): void
+    {
+        $this->forceDeletePlan(Plan::onlyTrashed()->findOrFail($id), $request);
+    }
+
+    public function grantSubscriptionByPlanId(User $user, string $planId, int $days, ?Request $request = null): UserPlanSubscription
+    {
+        return $this->grantSubscription($user, Plan::findOrFail($planId), $days, $request);
+    }
+
     public function restorePlan(Plan $plan, ?Request $request = null): Plan
     {
         $plan->restore();

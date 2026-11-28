@@ -33,13 +33,13 @@ class AdminPlanController extends Controller
             'description'        => ['nullable', 'string'],
             'price_kes'          => ['required', 'integer', 'min:0'],
             'duration_days'      => ['required', 'integer', 'min:1'],
+            'match_price'        => ['nullable', 'integer', 'min:0'],
             'max_matches'        => ['nullable', 'integer', 'min:1'],
             'max_cameras'        => ['nullable', 'integer', 'min:1'],
             'quality'            => ['nullable', 'integer', 'min:1'],
             'ads_enabled'        => ['boolean'],
             'analytics_enabled'  => ['boolean'],
             'is_active'          => ['boolean'],
-            'features'           => ['nullable', 'array'],
         ]);
 
         $plan = $this->plans->createPlan($data, $request);
@@ -54,12 +54,12 @@ class AdminPlanController extends Controller
             'description'       => ['nullable', 'string'],
             'price_kes'         => ['sometimes', 'integer', 'min:0'],
             'duration_days'     => ['sometimes', 'integer', 'min:1'],
+            'match_price'       => ['nullable', 'integer', 'min:0'],
             'max_matches'       => ['nullable', 'integer', 'min:1'],
             'max_cameras'       => ['nullable', 'integer', 'min:1'],
             'quality'           => ['nullable', 'integer', 'min:1'],
             'ads_enabled'       => ['boolean'],
             'analytics_enabled' => ['boolean'],
-            'features'          => ['nullable', 'array'],
         ]);
 
         return Api::success($this->plans->updatePlan($plan, $data, $request), 'Plan updated successfully');
@@ -79,14 +79,12 @@ class AdminPlanController extends Controller
 
     public function restore(Request $request, string $id): JsonResponse
     {
-        $plan = Plan::onlyTrashed()->findOrFail($id);
-        return Api::success($this->plans->restorePlan($plan, $request), 'Plan restored successfully');
+        return Api::success($this->plans->restorePlanById($id, $request), 'Plan restored successfully');
     }
 
     public function forceDestroy(Request $request, string $id): JsonResponse
     {
-        $plan = Plan::onlyTrashed()->findOrFail($id);
-        $this->plans->forceDeletePlan($plan, $request);
+        $this->plans->forceDeletePlanById($id, $request);
         return Api::success(null, 'Plan permanently deleted');
     }
 
@@ -102,7 +100,7 @@ class AdminPlanController extends Controller
             'days'    => ['required', 'integer', 'min:1', 'max:3650'],
         ]);
 
-        $sub = $this->plans->grantSubscription($user, Plan::findOrFail($data['plan_id']), $data['days'], $request);
+        $sub = $this->plans->grantSubscriptionByPlanId($user, $data['plan_id'], $data['days'], $request);
 
         return Api::created($sub, 'Subscription granted successfully', [
             'subscription_id' => $sub->id,

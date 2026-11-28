@@ -20,6 +20,7 @@ class BatchStoreClubRequest extends FormRequest
             '*.stadium'      => ['nullable', 'string'],
             '*.manager'      => ['nullable', 'string'],
             '*.jersey_color' => ['nullable', 'integer'],
+            '*.gk_jersey_color' => ['nullable', 'integer'],
             '*.logo_url'     => ['nullable', 'string'],
             '*.logo'         => ['nullable', 'string'],
         ];

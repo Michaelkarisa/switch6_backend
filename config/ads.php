@@ -15,35 +15,109 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Periods (when an ad can play)
+    |--------------------------------------------------------------------------
+    | before_match  the moment the match session goes active
+    | first_half    image ads only: repeats every `image_interval_minutes` during the 1st half
+    | halftime
+    | second_half   image ads only: repeats every `image_interval_minutes` during the 2nd half
+    | fulltime
+    | Video takes the whole screen, so it is limited to the three natural breaks.
+    | Images take a third of the screen and can run during play.
+    */
+    'image_interval_minutes' => (int) env('AD_IMAGE_INTERVAL_MINUTES', 10),
+
+    /*
+    |--------------------------------------------------------------------------
     | General campaigns bought by slot
     |--------------------------------------------------------------------------
-    | Price = (sum of the chosen slots' prices + video overage per slot)
+    | Price = (sum of the chosen slots' prices for THIS FORMAT + video overage per slot)
     |         x number of matches the ad will be shown in.
-    | Video overage (seconds beyond default_image_seconds x price_per_second)
-    | applies to every slot play, because a longer ad uses more air time.
+    | Video is full-screen exposure, so every slot costs about three times the image price.
+    | An in-match image slot is shown every 10 minutes (about 4 times per half), so it is priced
+    | by those appearances, not as a single showing.
+    | Video overage (seconds beyond default_image_seconds x price_per_second) applies to every
+    | slot play, because a longer ad uses more air time. Images have no overage.
     */
     'general_slot_prices' => [
-        'before_match' => env('AD_GENERAL_SLOT_BEFORE_MATCH', 500),
-        'halftime'     => env('AD_GENERAL_SLOT_HALFTIME', 750),
-        'fulltime'     => env('AD_GENERAL_SLOT_FULLTIME', 600),
+        'video' => [
+            'before_match' => env('AD_GENERAL_VIDEO_BEFORE_MATCH', 1500),
+            'halftime'     => env('AD_GENERAL_VIDEO_HALFTIME', 2250),
+            'fulltime'     => env('AD_GENERAL_VIDEO_FULLTIME', 1800),
+        ],
+        'image' => [
+            'before_match' => env('AD_GENERAL_IMAGE_BEFORE_MATCH', 500),
+            'first_half'   => env('AD_GENERAL_IMAGE_FIRST_HALF', 1000),
+            'halftime'     => env('AD_GENERAL_IMAGE_HALFTIME', 750),
+            'second_half'  => env('AD_GENERAL_IMAGE_SECOND_HALF', 1000),
+            'fulltime'     => env('AD_GENERAL_IMAGE_FULLTIME', 600),
+        ],
     ],
     'general_max_matches' => env('AD_GENERAL_MAX_MATCHES', 50),
 
     /*
     |--------------------------------------------------------------------------
-    | Bid-tab base prices
+    | Bid base prices (images only)
     |--------------------------------------------------------------------------
-    | During a live match, ads are image-only. Base starting price differs
-    | by period. Advertisers must bid at or above the base for that period.
-    | 5 slots exist per period per match; the 5 highest paid bids win.
+    | Advertisers must bid at or above the base for that period. 5 slots exist per period
+    | per match; the 5 highest paid bids win. In-match periods start higher because the ad
+    | repeats every 10 minutes through the half.
     */
     'bid_base_prices' => [
         'before_match' => env('AD_BID_BASE_BEFORE_MATCH', 5000),
+        'first_half'   => env('AD_BID_BASE_FIRST_HALF', 8000),
         'halftime'     => env('AD_BID_BASE_HALFTIME', 7500),
+        'second_half'  => env('AD_BID_BASE_SECOND_HALF', 8000),
         'fulltime'     => env('AD_BID_BASE_FULLTIME', 6000),
     ],
 
     'slots_per_period' => 5,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Ad formats (identical for advertisers and broadcasters)
+    |--------------------------------------------------------------------------
+    |  video   full screen, 16:9, anywhere from 720p (1280x720) to 1080p (1920x1080)
+    |  image   one third of the screen width: 427 x 720 at 720p, 640 x 1080 at 1080p
+    |  banner  4:3 card, wider than tall. Broadcasters' donation cards only (pay-bill / till / send money);
+    |          advertisers cannot use banners.
+    | `tolerance` is the allowed relative drift from the ideal aspect ratio.
+    */
+    'formats' => [
+        'video'  => ['min_height' => 720, 'max_height' => 1080, 'ratio' => 16 / 9, 'tolerance' => 0.06, 'ideal' => '1280x720 up to 1920x1080', 'label' => 'Video'],
+        'image'  => ['min_height' => 720, 'ratio' => 427 / 720, 'tolerance' => 0.06, 'ideal' => '427x720 (min), 640x1080 for 1080p', 'label' => 'Side image'],
+        'banner' => ['min_height' => 300, 'ratio' => 4 / 3,    'tolerance' => 0.05, 'ideal' => '800x600', 'label' => 'Banner'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Broadcaster self-advertising (own matches only, Pro plan)
+    |--------------------------------------------------------------------------
+    | Free for the first N ads per calendar month, then a flat fee per ad.
+    | Donation banners are a fundraising tool and are neither counted nor billed;
+    | they are the only self ad a Standard plan can post.
+    */
+    'self_free_per_month' => (int) env('AD_SELF_FREE_PER_MONTH', 10),
+    'self_extra_price'    => (int) env('AD_SELF_EXTRA_PRICE', 50),
+
+    /*
+    |--------------------------------------------------------------------------
+    | League sponsorship bids (vetted advertisers only)
+    |--------------------------------------------------------------------------
+    | One auction per (league, period). Winners play in every match of the league.
+    */
+    /*
+    |--------------------------------------------------------------------------
+    | Bid refunds
+    |--------------------------------------------------------------------------
+    | Placing a bid has a cost: 5% of the bid is kept and is never refunded. Only 95% of any bid
+    | amount can come back (e.g. a lost bid). An advertiser suspended for a policy violation gets nothing back.
+    */
+    'bid_fee_percent' => (float) env('AD_BID_FEE_PERCENT', 5),
+
+    'league_min_bid'              => (int) env('AD_LEAGUE_MIN_BID', 50000),
+    'league_slots_per_period'     => (int) env('AD_LEAGUE_SLOTS_PER_PERIOD', 5),
+    'league_bidding_window_hours' => (int) env('AD_LEAGUE_BIDDING_WINDOW_HOURS', 72),
 
     /*
     |--------------------------------------------------------------------------

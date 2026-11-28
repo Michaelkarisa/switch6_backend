@@ -18,10 +18,10 @@ class AdminPlayerService
         return Player::query()
             ->with('club:id,name')
             ->when($showDeleted, fn ($q) => $q->onlyTrashed())
-            ->when($request->query('search'), fn ($q, $s) =>
-                $q->where('name', 'like', "%{$s}%")
+            ->when($request->query('search'), fn ($q, $s) => $q->where(fn ($w) =>
+                $w->where('name', 'like', "%{$s}%")
                   ->orWhere('nationality', 'like', "%{$s}%")
-            )
+            ))
             ->when($request->query('club_id'),  fn ($q, $v) => $q->where('club_id', $v))
             ->when($request->query('position'), fn ($q, $v) => $q->where('position', $v))
             ->latest()

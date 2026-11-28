@@ -5,9 +5,12 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Database\Seeders\Concerns\PicksSeedUsers;
 
 class PlayerSeeder extends Seeder
 {
+    use PicksSeedUsers;
+
     public function run(): void
     {
         $clubs = DB::table('clubs')->pluck('id', 'name');
@@ -203,9 +206,21 @@ class PlayerSeeder extends Seeder
             ['name' => 'Kelvin Mumo',        'club_id' => $ulinziId,   'position' => 'SS',  'age' => 23, 'nationality' => 'Kenyan', 'jersey_number' => 21, 'market_value' => 9500, 'role'=>$roles[1]],
              ];
 
-              $records = array_map(function ($player) {
+              // A player is added by someone allowed to edit the club: its owner, or (when the club is
+              // open to any broadcaster) sometimes a different broadcaster.
+              $clubMeta = DB::table('clubs')->get(['id', 'author_id', 'edit_policy'])->keyBy('id');
+
+              $records = array_map(function ($player) use ($clubMeta) {
+               $club = $clubMeta[$player['club_id']] ?? null;
+               $author = $club?->author_id ?? $this->broadcasterId();
+               if ($club && $club->edit_policy === 'any' && random_int(1, 100) <= 40) {
+                   $author = $this->otherBroadcasterId($club->author_id);
+               }
+
                return array_merge($player, [
                 'id' => (string) Str::uuid(),
+                'author_id' => $author,
+                'slug' => Str::slug($player['name']) . '-' . Str::lower(Str::random(6)),
                 'created_at' => now(),
                 'updated_at' => now(),
                ]);

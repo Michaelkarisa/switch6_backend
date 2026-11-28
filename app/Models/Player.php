@@ -4,6 +4,8 @@ namespace App\Models;
 
 class Player extends BaseUuidModel
 {
+    protected $table = 'players';
+
     protected $fillable = [
         'name',
         'nick_name',
@@ -17,6 +19,7 @@ class Player extends BaseUuidModel
         'role',
         'attributes',
         'author_id',
+        'slug',
     ];
 
     protected $casts = [

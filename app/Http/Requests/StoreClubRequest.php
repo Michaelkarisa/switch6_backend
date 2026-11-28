@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\ImageStorageService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreClubRequest extends FormRequest
@@ -21,8 +22,8 @@ class StoreClubRequest extends FormRequest
             'stadium'      => ['nullable', 'string'],
             'manager'      => ['nullable', 'string'],
             'jersey_color' => ['nullable', 'integer'],
-            'logo_url'     => ['nullable', 'string'],
-            'logo'         => ['nullable', 'string'],
+            'gk_jersey_color' => ['nullable', 'integer'],        // goalkeeper shirt
+            'logo'         => ImageStorageService::RULE,        // uploaded image (no URL fields)
         ];
     }
 }

@@ -2,48 +2,24 @@
 
 namespace App\Notifications;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\BroadcastMessage;
-use Illuminate\Notifications\Notification;
-
-class GenericUserNotification extends Notification implements ShouldQueue
+/** A plain title + message (+ optional kind / match_id) for anything without a dedicated class. */
+class GenericUserNotification extends LoggedNotification
 {
-    use Queueable;
+    public function __construct(private array $data) {}
 
-    public function __construct(private array $payload) {}
-
-    public function via(object $notifiable): array
+    public function payload(): array
     {
-        return ['database', 'broadcast'];
+        return [
+            'type'     => $this->data['type'] ?? 'user.notification',
+            'kind'     => $this->data['kind'] ?? $this->data['type'] ?? 'info',
+            'title'    => $this->data['title'] ?? 'Notification',
+            'message'  => $this->data['message'] ?? '',
+            'match_id' => $this->data['match_id'] ?? null,
+        ] + array_diff_key($this->data, array_flip(['type', 'kind', 'title', 'message', 'match_id']));
     }
 
-    public function toArray(object $notifiable): array
+    public function externalChannels(object $notifiable): array
     {
-        return $this->payload();
-    }
-
-    public function toDatabase(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toBroadcast(object $notifiable): BroadcastMessage
-    {
-        return new BroadcastMessage($this->payload());
-    }
-
-    public function broadcastType(): string
-    {
-        return $this->payload['type'] ?? 'user.notification';
-    }
-
-    private function payload(): array
-    {
-        return array_merge([
-            'type' => 'user.notification',
-            'title' => 'Notification',
-            'message' => '',
-        ], $this->payload);
+        return ($this->data['email'] ?? false) ? ['mail'] : [];
     }
 }

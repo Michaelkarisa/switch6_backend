@@ -2,63 +2,56 @@
 
 namespace Database\Seeders;
 
+use App\Models\League;
+use Database\Seeders\Concerns\PicksSeedUsers;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * Leagues, each owned by a random broadcaster. The stored name is the base name plus the season
+ * ("Football Kenya Federation Shield Cup 2026/2027"), exactly as the create-league form builds it.
+ */
 class LeagueSeeder extends Seeder
 {
+    use PicksSeedUsers;
+
     public function run(): void
     {
-          $users    = DB::table('users')->pluck('id', 'email');
-         $authorId = $users['michaelkarisa49@gmail.com'];
-        $leagues = [
-            [
-                'id'         => (string) Str::uuid(),
-                'name'       => 'Football Kenya Federation Premier League',
-                'short_name' => 'FKF Premier League',
-                'type'       => 'league',
-                'slug'       => $this->slug('Football Kenya Federation Premier League'),
-                'logo_url'   => null,
-                'author_id'    =>$authorId,
-                'timestamp'  => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'id'         => (string) Str::uuid(),
-                'name'       => 'Football Kenya Federation Shield Cup',
-                'short_name' => 'FKF Shield Cup',
-                'slug'       => $this->slug('Football Kenya Federation Shield Cup'),
-                'type'       => 'cup',
-                'logo_url'   => null,
-                'author_id'    =>$authorId,
-                'timestamp'  => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
-            [
-                'id'         => (string) Str::uuid(),
-                'name'       => 'Football Kenya Federation Division One',
-                'short_name' => 'FKF Division One',
-                'type'       => 'league',
-                'slug'       => $this->slug('Football Kenya Federation Division One'),
-                'logo_url'   => null,
-                'author_id'    =>$authorId,
-                'timestamp'  => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ],
+        // [base name, base short name, season, type, region, tier, teams, start, end, description]
+        $defs = [
+            ['Football Kenya Federation Premier League', 'FKF Premier League', '2026/2027', 'League', 'National', 1, 18, '-2 months', '+8 months', 'Kenya’s top division.'],
+            ['Football Kenya Federation Shield Cup',     'FKF Shield Cup',     '2026',      'Cup',    'National', null, 32, '-1 month', '+4 months', 'The knockout cup for clubs across the country.'],
+            ['Football Kenya Federation Division One',   'FKF Division One',   '2026/2027', 'League', 'Nairobi',  2, 20, '-2 months', '+7 months', 'Second tier, Nairobi zone.'],
         ];
 
-        DB::table('leagues')->insert($leagues);
-    }
+        $rows = [];
+        foreach ($defs as [$base, $short, $season, $type, $region, $tier, $teams, $start, $end, $desc]) {
+            $rows[] = [
+                'id'              => (string) Str::uuid(),
+                'base_name'       => $base,
+                'season'          => $season,
+                'name'            => League::fullName($base, $season),
+                'base_short_name' => $short,
+                'short_name'      => League::fullName($short, $season),
+                'slug'            => Str::slug(League::fullName($base, $season)) . '-' . Str::lower(Str::random(5)),
+                'type'            => $type,
+                'region'          => $region,
+                'country'         => 'Kenya',
+                'tier'            => $tier,
+                'teams_count'     => $teams,
+                'start_date'      => now()->modify($start)->toDateString(),
+                'end_date'        => now()->modify($end)->toDateString(),
+                'description'     => $desc,
+                'logo_url'        => null,
+                'animated_logo_url' => null,
+                'author_id'       => $this->broadcasterId(),
+                'timestamp'       => now(),
+                'created_at'      => now(),
+                'updated_at'      => now(),
+            ];
+        }
 
-      private function slug(string $name):string{
-        $time = Carbon::now()->toDateTimeString();
-        $slug = "{$name} {$time}";
-        return $slug.str_replace(' ', '&',$slug,$slug);
+        DB::table('leagues')->insert($rows);
     }
-
 }

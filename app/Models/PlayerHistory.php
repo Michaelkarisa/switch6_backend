@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
-class PlayerHistory extends BaseUuidModel
+class PlayerHistory extends BaseAppendOnlyModel
 {
+    protected $table = 'player_history';
+
     protected $fillable = [
         'author_id',
         'player_id',
+        'club_id',
         'joined_at',
         'left_at',
+        'note',
     ];
 
     protected $casts = [
@@ -23,4 +27,9 @@ class PlayerHistory extends BaseUuidModel
     }
 
 
+
+    public function club()
+    {
+        return $this->belongsTo(Club::class, 'club_id');
+    }
 }

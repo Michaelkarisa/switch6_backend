@@ -4,11 +4,14 @@ namespace App\Models;
 
 class Plan extends BaseUuidModel
 {
+    protected $table = 'plans';
+
     protected $fillable = [
         'name',
         'slug',
         'description',
         'price',
+        'match_price',
         'duration_days',
         'max_matches',
         'max_cameras',
@@ -17,12 +20,12 @@ class Plan extends BaseUuidModel
         'analytics_enabled',
         'is_active',
         'currency',
-        'features',
         'quality',
     ];
 
     protected $casts = [
         'price'              => 'integer',
+        'match_price'        => 'integer',
         'duration_days'      => 'integer',
         'max_matches'        => 'integer',
         'max_cameras'        => 'integer',
@@ -31,7 +34,6 @@ class Plan extends BaseUuidModel
         'analytics_enabled'  => 'boolean',
         'is_active'          => 'boolean',
         'most_popular'       => 'boolean',
-        'features'           => 'array',
     ];
 
     public function subscriptions()

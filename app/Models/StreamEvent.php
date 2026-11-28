@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StreamEvent extends Model
 {
+    protected $table = 'stream_events';
+
     use HasFactory;
 
     /**

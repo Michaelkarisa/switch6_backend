@@ -38,9 +38,13 @@ class MatchFormatterService
 
             'stadium' => $match->venue ?? '',
             'status' => $match->status,
+            // Only the flag: the URL itself is served by the access-checked /matches/{id}/replay endpoint.
+            'is_league_fixture' => (bool) $match->is_league_fixture,
+            'league_match_id'   => $match->league_match_id,
+            'has_replay' => ! empty($match->replay_url),
             'views' => $match->matchViews()??0,
             'camera' => $this->cameras($match->author),
-            'quality' => $this->quality($match->author),
+            'quality' => $match->author->qualityForMatch((string) $match->id) ?? 480,   // a match pass sets this match's own quality
             'type'   => $match->author?->game_type ?? '',
             // ✅ AUTHOR ADDED (Arena Stream requirement)
             'author' => [
@@ -62,6 +66,7 @@ class MatchFormatterService
                 'formation' => $match->home_formation ?: '4-4-2',
                 'url' => $match->homeClub?->logo_url ?? '',
                 'color' => $match->homeClub?->jersey_color,
+                'gk_color' => $match->homeClub?->gk_jersey_color,
                 'startingPlayers' => $this->players($match, $match->home_club_id, true),
                 'substitutes' => $this->players($match, $match->home_club_id, false),
                 'goals' => (int) ($match->home_score ?? 0),
@@ -71,11 +76,12 @@ class MatchFormatterService
             'awayTeam' => [
                 'id' => $match->away_club_id,
                 'name' => $match->awayClub?->name ?? '',
-                'displayName' => $match->homeClub?->display_name?? '',
+                'displayName' => $match->awayClub?->display_name ?? '',
                 'managers' => $this->managers($match->awayClub),
                 'formation' => $match->away_formation ?: '4-4-2',
                 'url' => $match->awayClub?->logo_url ?? '',
                 'color' => $match->awayClub?->jersey_color,
+                'gk_color' => $match->awayClub?->gk_jersey_color,
                 'startingPlayers' => $this->players($match, $match->away_club_id, true),
                 'substitutes' => $this->players($match, $match->away_club_id, false),
                 'goals' => (int) ($match->away_score ?? 0),

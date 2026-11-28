@@ -4,6 +4,8 @@ namespace App\Models;
 
 class Lineup extends BaseAppendOnlyModel
 {
+    protected $table = 'lineups';
+
     protected $fillable = [
         'match_id',
         'player_id',

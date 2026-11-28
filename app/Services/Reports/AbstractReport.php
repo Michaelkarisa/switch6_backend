@@ -29,6 +29,16 @@ abstract class AbstractReport
     /** Roles that may run it: any of 'admin', 'broadcaster', 'advertiser'. */
     abstract public function roles(): array;
 
+    /**
+     * Which admin panels may run it: 'finance' and/or 'content'. Super admins always may.
+     * Content admins never see money reports and finance admins never see match or league performance.
+     * @return list<string>
+     */
+    public function adminScopes(): array
+    {
+        return [];
+    }
+
     /** Whether the report can be narrowed to one league (the UI then shows a league picker). */
     public function supportsLeagueFilter(): bool
     {
@@ -46,9 +56,20 @@ abstract class AbstractReport
 
     public function allowedFor(ReportContext $c): bool
     {
-        return ($c->isAdmin && in_array('admin', $this->roles(), true))
+        return ($c->isAdmin && in_array('admin', $this->roles(), true) && $this->adminAllowed($c))
             || ($c->isBroadcaster && in_array('broadcaster', $this->roles(), true))
             || ($c->isAdvertiser && in_array('advertiser', $this->roles(), true));
+    }
+
+    private function adminAllowed(ReportContext $c): bool
+    {
+        if ($c->isSuperAdmin) {
+            return true;
+        }
+        $scopes = $this->adminScopes();
+
+        return ($c->isFinanceAdmin && in_array('finance', $scopes, true))
+            || ($c->isContentAdmin && in_array('content', $scopes, true));
     }
 
     public function build(ReportContext $c): array
@@ -252,7 +273,8 @@ abstract class AbstractReport
         [$league, $leagueB] = $c->leagueFilter($m);
 
         return [
-            "{$m}.deleted_at IS NULL AND {$m}.match_date BETWEEN ? AND ?{$scope}{$league}",
+            // League fixtures aren't streamed (no viewers, no ads); the broadcasters' own matches are what is measured.
+            "{$m}.deleted_at IS NULL AND NOT {$m}.is_league_fixture AND {$m}.match_date BETWEEN ? AND ?{$scope}{$league}",
             array_merge($p->range(), $scopeB, $leagueB),
         ];
     }

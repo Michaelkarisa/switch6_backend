@@ -25,7 +25,7 @@ class LeagueController extends Controller
     /** POST /v1/league */
     public function store(StoreLeagueRequest $request): JsonResponse
     {
-        $league = $this->leagues->create([...$request->validated(), 'author_id' => $request->user()->id]);
+        $league = $this->leagues->create([...$request->validated(), 'author_id' => $request->user()->id], $request->allFiles());
 
         return Api::created($league, 'League added successfully', ['league_id' => $league->id]);
     }

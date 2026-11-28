@@ -17,10 +17,10 @@ class AdminClubService
 
         return Club::query()
             ->when($showDeleted, fn ($q) => $q->onlyTrashed())
-            ->when($request->query('search'), fn ($q, $s) =>
-                $q->where('name', 'like', "%{$s}%")
+            ->when($request->query('search'), fn ($q, $s) => $q->where(fn ($w) =>
+                $w->where('name', 'like', "%{$s}%")
                   ->orWhere('city', 'like', "%{$s}%")
-            )
+            ))
             ->withCount('players')
             ->latest()
             ->paginate((int) $request->query('per_page', 20));

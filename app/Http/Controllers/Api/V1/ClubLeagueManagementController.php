@@ -8,6 +8,8 @@ use App\Models\ClubManager;
 use App\Models\League;
 use App\Services\ApiResponseService as Api;
 use App\Services\ClubLeagueManagementService;
+use App\Http\Requests\UpdateLeagueRequest;
+use App\Services\ImageStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -24,7 +26,7 @@ class ClubLeagueManagementController extends Controller
     /** GET /v1/my-clubs/{club} — roster + performance */
     public function showClub(Request $request, Club $club): JsonResponse
     {
-        $this->svc->assertCanManage($club, $request->user());
+        $this->svc->assertCanEditClub($club, $request->user());
         return Api::success($this->svc->clubOverview($club), 'Club fetched successfully');
     }
 
@@ -38,11 +40,32 @@ class ClubLeagueManagementController extends Controller
             'founded_year' => ['nullable', 'integer'],
             'stadium'      => ['nullable', 'string'],
             'jersey_color' => ['nullable', 'integer'],
-            'logo_url'     => ['nullable', 'string'],
+            'gk_jersey_color' => ['nullable', 'integer'],
+            'logo'         => ImageStorageService::RULE,
+            'remove_logo'  => ['sometimes', 'boolean'],
             'author_id'    => ['sometimes', 'uuid', 'exists:users,id'],
+            'edit_policy'  => ['sometimes', 'in:owner,selected,any'],
         ]);
 
-        return Api::success($this->svc->updateClub($club, $data, $request->user()), 'Club updated successfully');
+        // Changing who may edit is an owner decision, handled separately.
+        unset($data['edit_policy']);
+
+        return Api::success($this->svc->updateClub($club, $data, $request->user(), $request->allFiles()), 'Club updated successfully');
+    }
+
+    /** PUT /v1/clubs/{club}/edit-policy — owner decides who may modify this club's data */
+    public function setEditPolicy(Request $request, Club $club): JsonResponse
+    {
+        $data = $request->validate([
+            'edit_policy'  => ['required', 'in:owner,selected,any'],
+            'editor_ids'   => ['nullable', 'array', 'max:50'],
+            'editor_ids.*' => ['uuid', 'exists:users,id'],
+        ]);
+
+        return Api::success(
+            $this->svc->setEditPolicy($club, $data['edit_policy'], $data['editor_ids'] ?? [], $request->user()),
+            'Edit permissions updated'
+        );
     }
 
     /** POST /v1/club-managers */
@@ -53,11 +76,11 @@ class ClubLeagueManagementController extends Controller
             'name'        => ['required', 'string', 'max:100'],
             'phone'       => ['nullable', 'string', 'max:30'],
             'nationality' => ['nullable', 'string', 'max:100'],
-            'profile_url' => ['nullable', 'string'],
+            'profile_image' => ImageStorageService::RULE,
             'role'        => ['nullable', 'string', 'max:255'],
         ]);
 
-        $manager = $this->svc->addManager($data, $request->user());
+        $manager = $this->svc->addManager($data, $request->user(), $request->allFiles());
         return Api::created($manager, 'Club manager added successfully', ['manager_id' => $manager->id]);
     }
 
@@ -81,18 +104,13 @@ class ClubLeagueManagementController extends Controller
         return Api::success($this->svc->leagueOverview($league), 'League fetched successfully');
     }
 
-    /** PUT /v1/leagues/{league} — edit; include author_id to transfer ownership */
-    public function updateLeague(Request $request, League $league): JsonResponse
+    /** PUT (or POST + _method=PUT with images) /v1/leagues/{league} — edit; include author_id to transfer ownership */
+    public function updateLeague(UpdateLeagueRequest $request, League $league): JsonResponse
     {
-        $data = $request->validate([
-            'name'       => ['sometimes', 'string', 'max:100'],
-            'short_name' => ['nullable', 'string', 'max:100'],
-            'type'       => ['sometimes', 'string', 'max:50'],
-            'logo_url'   => ['nullable', 'string'],
-            'author_id'  => ['sometimes', 'uuid', 'exists:users,id'],
-        ]);
-
-        return Api::success($this->svc->updateLeague($league, $data, $request->user()), 'League updated successfully');
+        return Api::success(
+            $this->svc->updateLeague($league, $request->validated(), $request->user(), $request->allFiles()),
+            'League updated successfully'
+        );
     }
 
     /** DELETE /v1/leagues/{league} — blocked (409) while the league has matches */

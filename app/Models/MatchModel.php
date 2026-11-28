@@ -8,6 +8,8 @@ class MatchModel extends BaseUuidModel
 
     protected $fillable = [
         'league_id',
+        'is_league_fixture',
+        'league_match_id',
         'home_club_id',
         'away_club_id',
         'referee_id',
@@ -18,6 +20,8 @@ class MatchModel extends BaseUuidModel
         'status',
         'venue',
         'highlights',
+        'replay_url',
+        'replay_posted_at',
         'streamkeys',
         'home_formation',
         'away_formation',
@@ -28,6 +32,8 @@ class MatchModel extends BaseUuidModel
 
     protected $casts = [
         'match_date' => 'datetime',
+        'replay_posted_at' => 'datetime',
+        'is_league_fixture' => 'boolean',
         'home_score' => 'integer',
         'away_score' => 'integer',
         'streamkeys' => 'array',
@@ -36,6 +42,18 @@ class MatchModel extends BaseUuidModel
     public function league()
     {
         return $this->belongsTo(League::class);
+    }
+
+    /** The official league match this broadcaster match belongs to. */
+    public function fixture()
+    {
+        return $this->belongsTo(MatchModel::class, 'league_match_id');
+    }
+
+    /** For a league fixture: the broadcasters' matches that reference it. */
+    public function linkedMatches()
+    {
+        return $this->hasMany(MatchModel::class, 'league_match_id');
     }
 
     public function homeClub()

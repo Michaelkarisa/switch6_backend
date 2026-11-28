@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Storage;
 
 class Advertisement extends BaseUuidModel
 {
+    protected $table = 'advertisements';
+
     protected $fillable = [
         'user_id',
         'file_type',
@@ -22,6 +24,14 @@ class Advertisement extends BaseUuidModel
         'broadcaster_id',
         'price',
         'match_count',
+        'ad_format',
+        'width',
+        'height',
+        'content_category',
+        'banner_type',
+        'banner_details',
+        'stopped_reason',
+        'stopped_at',
     ];
 
     /** Public URL of the creative, so the UI can show a thumbnail. */
@@ -35,6 +45,9 @@ class Advertisement extends BaseUuidModel
     protected $casts = [
         'target_tags' => 'array',
         'periods' => 'array',
+        'banner_details' => 'array',
+        'width' => 'integer',
+        'height' => 'integer',
         'end_date' => 'date',
     ];
 

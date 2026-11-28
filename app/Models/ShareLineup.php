@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ShareLineup extends BaseAppendOnlyModel
 {
+    protected $table = 'share_lineups';
+
     //
 
      protected $fillable = [

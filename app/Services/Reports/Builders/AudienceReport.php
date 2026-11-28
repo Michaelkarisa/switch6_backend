@@ -26,6 +26,8 @@ class AudienceReport extends AbstractReport
 
     public function roles(): array { return ['admin', 'broadcaster']; }
 
+    public function adminScopes(): array { return ['content']; }
+
     protected function kpiDefs(ReportContext $c): array
     {
         return [

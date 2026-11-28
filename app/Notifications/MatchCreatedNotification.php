@@ -3,55 +3,31 @@
 namespace App\Notifications;
 
 use App\Models\MatchModel;
-use App\Services\MatchFormatterService;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\BroadcastMessage;
-use Illuminate\Notifications\Notification;
 
-class MatchCreatedNotification extends Notification implements ShouldQueue
+/**
+ * Built from the MatchModel itself (not a formatted array), so there are no fragile string keys like
+ * 'homeTeam.name' to go missing. Team and league names come from the loaded relations.
+ */
+class MatchCreatedNotification extends LoggedNotification
 {
-    use Queueable;
+    public function __construct(public MatchModel $match) {}
 
-    public function __construct(public array $match, ) {}
-
-    public function via(object $notifiable): array
+    public function payload(): array
     {
-        return ['database', 'broadcast'];
-    }
+        $m = $this->match->loadMissing(['homeClub:id,name', 'awayClub:id,name', 'league:id,name']);
 
-    public function toArray(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toDatabase(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toBroadcast(object $notifiable): BroadcastMessage
-    {
-        return new BroadcastMessage($this->payload());
-    }
-
-    public function broadcastType(): string
-    {
-        return 'match.created';
-    }
-
-    private function payload(): array
-    {
         return [
-            'type' => 'match.created',
-            'title' => 'New Match Created',
-            'message' => 'A new match has been scheduled.',
-            'match_id' => $this->match['id'],
-            'status' => $this->match['status'],
-            'match_date' => optional($this->match['date'])->toDateTimeString() ?? $this->match['date'],
-            'home_team' => $this->match['homeTeam.name'],
-            'away_team' => $this->match['awayTeam.name'],
-            'league_id' => $this->match['league.name'],
+            'type'       => 'match.created',
+            'kind'       => 'match',
+            'title'      => 'New match created',
+            'message'    => trim(($m->homeClub?->name ?? '—') . ' vs ' . ($m->awayClub?->name ?? '—')) . ' has been scheduled.',
+            'match_id'   => $m->id,
+            'status'     => $m->status,
+            'match_date' => $m->match_date?->toDateTimeString(),
+            'home_team'  => $m->homeClub?->name,
+            'away_team'  => $m->awayClub?->name,
+            'league_id'  => $m->league_id,
+            'league'     => $m->league?->name,
         ];
     }
 }

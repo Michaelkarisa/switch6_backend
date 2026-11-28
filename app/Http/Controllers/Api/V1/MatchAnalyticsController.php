@@ -21,6 +21,9 @@ class MatchAnalyticsController extends Controller
      */
         public function show(string $id): JsonResponse
     {     $match = MatchModel::Where('id',$id)->orWhere('slug',$id)->first();
+        if (! $match) {
+            return $this->response->notFound('Match not found');
+        }
         // Access is scoped by the broadcaster/admin route middleware group.
         // Additional ownership check can be added here if a MatchPolicy is created.
 

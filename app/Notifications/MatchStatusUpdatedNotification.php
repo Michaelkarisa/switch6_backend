@@ -3,56 +3,24 @@
 namespace App\Notifications;
 
 use App\Models\MatchModel;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\BroadcastMessage;
-use Illuminate\Notifications\Notification;
 
-class MatchStatusUpdatedNotification extends Notification implements ShouldQueue
+class MatchStatusUpdatedNotification extends LoggedNotification
 {
-    use Queueable;
+    public function __construct(public MatchModel $match, public ?string $oldStatus, public string $newStatus) {}
 
-    public function __construct(
-        public MatchModel $match,
-        public ?string $oldStatus,
-        public string $newStatus,
-    ) {}
-
-    public function via(object $notifiable): array
+    public function payload(): array
     {
-        return ['database', 'broadcast'];
-    }
+        $m = $this->match->loadMissing(['homeClub:id,name', 'awayClub:id,name']);
 
-    public function toArray(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toDatabase(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toBroadcast(object $notifiable): BroadcastMessage
-    {
-        return new BroadcastMessage($this->payload());
-    }
-
-    public function broadcastType(): string
-    {
-        return 'match.status.updated';
-    }
-
-    private function payload(): array
-    {
         return [
-            'type' => 'match.status.updated',
-            'title' => 'Match Status Updated',
-            'message' => "Match is now {$this->newStatus}.",
-            'match_id' => $this->match->id,
+            'type'       => 'match.status.updated',
+            'kind'       => $this->newStatus === 'live' ? 'live' : 'match',
+            'title'      => $this->newStatus === 'live' ? 'Match is live' : 'Match status updated',
+            'message'    => trim(($m->homeClub?->name ?? '—') . ' vs ' . ($m->awayClub?->name ?? '—')) . " is now {$this->newStatus}.",
+            'match_id'   => $m->id,
             'old_status' => $this->oldStatus,
             'new_status' => $this->newStatus,
-            'match_date' => optional($this->match->match_date)->toDateTimeString() ?? $this->match->match_date,
+            'match_date' => $m->match_date?->toDateTimeString(),
         ];
     }
 }

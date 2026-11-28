@@ -37,7 +37,7 @@ class ApiResponseService
         return response()->json($payload, 201);
     }
 
-    public static function paginated(LengthAwarePaginator $paginator, string $message = 'Success'): JsonResponse
+    public static function paginated(LengthAwarePaginator $paginator, string $message = 'Success', array $extraMeta = []): JsonResponse
     {
         return response()->json([
             'success' => true,
@@ -50,7 +50,7 @@ class ApiResponseService
                 'last_page'    => $paginator->lastPage(),
                 'from'         => $paginator->firstItem(),
                 'to'           => $paginator->lastItem(),
-            ],
+            ] + $extraMeta,
         ], 200);
     }
 

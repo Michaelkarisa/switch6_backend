@@ -3,13 +3,15 @@
 namespace App\Services\Admin;
 
 use App\Models\League;
+use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\LeagueService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 
 class AdminLeagueService
 {
-    public function __construct(private readonly AuditLogService $audit) {}
+    public function __construct(private readonly AuditLogService $audit, private readonly LeagueService $leagueService) {}
 
     public function paginate(Request $request): LengthAwarePaginator
     {
@@ -17,34 +19,36 @@ class AdminLeagueService
 
         return League::query()
             ->when($showDeleted, fn ($q) => $q->onlyTrashed())
-            ->when($request->query('search'), fn ($q, $s) =>
-                $q->where('name', 'like', "%{$s}%")
+            ->when($request->query('search'), fn ($q, $s) => $q->where(fn ($w) =>
+                $w->where('name', 'like', "%{$s}%")
                   ->orWhere('short_name', 'like', "%{$s}%")
-            )
+                  ->orWhere('region', 'like', "%{$s}%")
+            ))
             ->when($request->query('type'), fn ($q, $v) => $q->where('type', $v))
+            ->when($request->query('season'), fn ($q, $v) => $q->where('season', $v))
+            ->when($request->query('region'), fn ($q, $v) => $q->where('region', $v))
             ->withCount('matches')
             ->latest()
             ->paginate((int) $request->query('per_page', 20));
     }
 
-    public function store(array $data, ?Request $request = null): League
+    /** @param array<string,mixed> $files uploaded logo / animated_logo */
+    public function store(array $data, array $files, User $admin): League
     {
-        $league = League::create($data);
+        $league = $this->leagueService->create([...$data, 'author_id' => $admin->id], $files);
 
-        $this->audit->log('admin_league_created', 'leagues', 'Admin created league',
-            ['league_id' => $league->id, 'name' => $league->name], $league, $request);
+        $this->audit->log('admin_league_created', 'leagues', 'Admin created league', ['league_id' => $league->id, 'name' => $league->name], $league);
 
         return $league;
     }
 
-    public function update(League $league, array $data, ?Request $request = null): League
+    public function update(League $league, array $data, array $files = [], ?Request $request = null): League
     {
-        $league->update($data);
+        $updated = $this->leagueService->update($league, $data, $files);
 
-        $this->audit->log('admin_league_updated', 'leagues', 'Admin updated league',
-            ['league_id' => $league->id], $league, $request);
+        $this->audit->log('admin_league_updated', 'leagues', 'Admin updated league', ['league_id' => $league->id], $league, $request);
 
-        return $league->fresh();
+        return $updated;
     }
 
     public function delete(League $league, ?Request $request = null): void

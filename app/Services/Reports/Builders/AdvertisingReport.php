@@ -25,6 +25,8 @@ class AdvertisingReport extends AbstractReport
 
     public function roles(): array { return ['admin', 'broadcaster', 'advertiser']; }
 
+    public function adminScopes(): array { return ['finance']; }
+
     /** @return array{0:string,1:array<int,string>} */
     private function scope(ReportContext $c): array
     {

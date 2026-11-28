@@ -3,64 +3,27 @@
 namespace App\Notifications;
 
 use App\Models\Payment;
-use App\Models\Transaction;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\BroadcastMessage;
-use Illuminate\Notifications\Notification;
 
-class PaymentNotification extends Notification implements ShouldQueue
+class PaymentNotification extends LoggedNotification
 {
-    use Queueable;
+    public function __construct(public Payment $payment, public ?string $oldStatus, public string $newStatus, public ?string $detail = null) {}
 
-    public function __construct(
-        public Payment $payment,
-        public Transaction $transaction,
-        public ?string $oldStatus,
-        public string $newStatus,
-    ) {}
-
-    public function via(object $notifiable): array
+    public function payload(): array
     {
-        return ['database', 'broadcast'];
-    }
+        $what = $this->payment->type === 'advertisement' ? 'advertisement' : 'plan';
+        $kind = match ($this->newStatus) { 'completed' => 'success', 'failed' => 'alert', default => 'payment' };
 
-    public function toArray(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toDatabase(object $notifiable): array
-    {
-        return $this->payload();
-    }
-
-    public function toBroadcast(object $notifiable): BroadcastMessage
-    {
-        return new BroadcastMessage($this->payload());
-    }
-
-    public function broadcastType(): string
-    {
-        return 'payment.status.updated';
-    }
-
-    private function payload(): array
-    {
         return [
-            'type' => 'payment.status.updated',
-            'title' => 'Payment Status Updated',
-            'message' => "Payment of {$this->paymentOf()} is {$this->newStatus}.",
+            'type'       => 'payment.status.updated',
+            'kind'       => $kind,
+            'title'      => match ($this->newStatus) {
+                'completed' => 'Payment received', 'failed' => 'Payment failed', 'refunded' => 'Refund processed', default => 'Payment updated',
+            },
+            'message'    => $this->detail ?? "Your {$what} payment of KES " . number_format((int) $this->payment->amount) . " is {$this->newStatus}.",
             'payment_id' => $this->payment->id,
             'old_status' => $this->oldStatus,
             'new_status' => $this->newStatus,
-            'payment_date' => optional($this->transaction->created_at)->toDateTimeString() ?? $this->transaction->created_at,
+            'amount'     => (int) $this->payment->amount,
         ];
-    }
-
-    /** What the payment was for, from its type (payments have no advertisement_id; ads and plans point at the payment). */
-    private function paymentOf(): string
-    {
-        return $this->payment->type === 'advertisement' ? 'advertisement' : 'plan';
     }
 }

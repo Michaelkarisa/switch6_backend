@@ -23,6 +23,26 @@ class LeaguePerformanceReport extends AbstractReport
 
     public function roles(): array { return ['admin', 'broadcaster']; }
 
+    public function adminScopes(): array { return ['content']; }
+
+    /**
+     * League totals count each real league match once. Platform-wide (admins) that is the league's fixture plus any match
+     * that isn't linked to one; the broadcasters' linked matches are already represented by the fixture's averaged score.
+     * A broadcaster sees only their own streamed matches.
+     */
+    protected function matchWhere(ReportPeriod $p, ReportContext $c, string $m = 'm'): array
+    {
+        if (! $c->isAdmin) {
+            return parent::matchWhere($p, $c, $m);
+        }
+        [$league, $leagueB] = $c->leagueFilter($m);
+
+        return [
+            "{$m}.deleted_at IS NULL AND {$m}.league_match_id IS NULL AND {$m}.match_date BETWEEN ? AND ?{$league}",
+            array_merge($p->range(), $leagueB),
+        ];
+    }
+
     public function supportsLeagueFilter(): bool { return true; }
 
     protected function kpiDefs(ReportContext $c): array
@@ -58,10 +78,11 @@ class LeaguePerformanceReport extends AbstractReport
     protected function kpis(ReportPeriod $p, ReportContext $c): array
     {
         [$where, $b] = $this->matchWhere($p, $c);
+        [$ew, $eb] = parent::matchWhere($p, $c);   // cards and goals are recorded on the broadcasters' matches, so count those
         $r = $this->counts($p, $c);
 
         $cards = $this->one("SELECT COUNT(*) AS n FROM player_cards pc JOIN matches m ON m.id = pc.match_id
-            WHERE pc.deleted_at IS NULL AND LOWER(pc.card) <> 'none' AND {$where}", $b);
+            WHERE pc.deleted_at IS NULL AND LOWER(pc.card) <> 'none' AND {$ew}", $eb);
 
         $total = (int) $r['total'];
         $played = (int) $r['done'];
@@ -82,6 +103,7 @@ class LeaguePerformanceReport extends AbstractReport
     {
         $p = $c->period;
         [$where, $b] = $this->matchWhere($p, $c);
+        [$ew, $eb] = parent::matchWhere($p, $c);   // cards and goals are recorded on the broadcasters' matches, so count those
         $done = self::DONE;
 
         // Trends (by match date)
@@ -112,7 +134,7 @@ class LeaguePerformanceReport extends AbstractReport
 
         $cardRows = $this->one("SELECT COALESCE(SUM(CASE WHEN LOWER(pc.card) LIKE 'yellow%' THEN 1 ELSE 0 END),0) AS yellow,
                 COALESCE(SUM(CASE WHEN LOWER(pc.card) LIKE 'red%' THEN 1 ELSE 0 END),0) AS red
-            FROM player_cards pc JOIN matches m ON m.id = pc.match_id WHERE pc.deleted_at IS NULL AND {$where}", $b);
+            FROM player_cards pc JOIN matches m ON m.id = pc.match_id WHERE pc.deleted_at IS NULL AND {$ew}", $eb);
 
         // League table
         $leagueRows = $this->rows("SELECT m.league_id AS league_id, COALESCE(l.name, 'No league') AS league, COUNT(*) AS total,
@@ -129,7 +151,7 @@ class LeaguePerformanceReport extends AbstractReport
                 COALESCE(SUM(CASE WHEN LOWER(pc.card) LIKE 'yellow%' THEN 1 ELSE 0 END),0) AS yellow,
                 COALESCE(SUM(CASE WHEN LOWER(pc.card) LIKE 'red%' THEN 1 ELSE 0 END),0) AS red
             FROM player_cards pc JOIN matches m ON m.id = pc.match_id
-            WHERE pc.deleted_at IS NULL AND {$where} GROUP BY m.league_id", $b) as $r) {
+            WHERE pc.deleted_at IS NULL AND {$ew} GROUP BY m.league_id", $eb) as $r) {
             $cardsBy[(string) $r['league_id']] = $r;
         }
 
@@ -151,7 +173,7 @@ class LeaguePerformanceReport extends AbstractReport
 
         $tables = [$leagueTable];
         if ($c->leagueId) {
-            $tables = array_merge([$this->standings($where, $b)], [$this->topScorers($where, $b)], $tables);
+            $tables = array_merge([$this->standings($where, $b)], [$this->topScorers($ew, $eb)], $tables);
         }
 
         $highlights = [];

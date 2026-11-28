@@ -22,16 +22,18 @@ class MatchPerformanceReport extends AbstractReport
 
     public function description(): string
     {
-        return 'Matches played and cancelled, goals, audience size and ad earnings, with when matches are most active.';
+        return 'Matches played and cancelled, goals and audience size, with when matches are most active. Ad earnings are shown to the people who earn them.';
     }
 
     public function roles(): array { return ['admin', 'broadcaster']; }
+
+    public function adminScopes(): array { return ['content']; }
 
     public function supportsLeagueFilter(): bool { return true; }
 
     protected function kpiDefs(ReportContext $c): array
     {
-        return [
+        return array_values(array_filter([
             $this->kpi('matches', 'Matches'),
             $this->kpi('played', 'Played'),
             $this->kpi('cancellation_rate', 'Cancellation rate', 'percent', 'down'),
@@ -39,8 +41,9 @@ class MatchPerformanceReport extends AbstractReport
             $this->kpi('total_viewers', 'Total audience'),
             $this->kpi('avg_viewers', 'Average audience per match'),
             $this->kpi('ad_plays', 'Ads played'),
-            $this->kpi('ad_revenue', $c->isAdmin ? 'Ad revenue' : 'Ad earnings', 'currency'),
-        ];
+            // Money is hidden from content admins: they see how matches performed, not what they earned.
+            $c->canSeeMoney() ? $this->kpi('ad_revenue', $c->isAdmin ? 'Ad revenue' : 'Ad earnings', 'currency') : null,
+        ]));
     }
 
     /** @return array<string,mixed> */

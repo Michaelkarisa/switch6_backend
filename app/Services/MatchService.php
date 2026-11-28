@@ -22,6 +22,7 @@ class MatchService
         private MatchFormatterService $formatter,
         private AuditLogService       $audit,
         private NotificationService   $notifications,
+        private LeagueFixtureService  $fixtures,
     ) {}
 
     /* ── Writes ────────────────────────────────────────────────── */
@@ -29,9 +30,20 @@ class MatchService
     public function create(array $data, ?string $authorId, ?Request $request = null): array
     {
         $this->validateMatchPayload($data);
-       
-        $match = DB::transaction(function () use ($data, $authorId, $request) {
+
+        $isFixture = ! empty($data['is_league_fixture']);
+        if ($isFixture) {
+            $this->fixtures->assertCanCreateFixture($data, $authorId);
+        } elseif (! empty($data['league_match_id'])) {
+            $this->fixtures->assertValidReference($data, $authorId);
+        }
+
+        $match = DB::transaction(function () use ($data, $authorId, $request, $isFixture) {
             $match = MatchModel::create($this->buildPayload($data, $authorId));
+            // The league's fixture also creates each club's own broadcaster match, so nobody has to create it twice.
+            if ($isFixture) {
+                $this->fixtures->generateClubMatches($match);
+            }
             $match->load($this->relations());
 
             DB::afterCommit(fn () => $this->audit->log(
@@ -42,7 +54,7 @@ class MatchService
             return $match;
         });
          $formatted = $this->formatter->format($match);
-        DB::afterCommit(fn () => $this->notifications->notifyMatchCreated($formatted,$match));
+        DB::afterCommit(fn () => $this->notifications->notifyMatchCreated($match));
 
         return ['match' => $match, 'formatted' => $formatted];
     }
@@ -65,6 +77,11 @@ class MatchService
         });
 
         DB::afterCommit(fn () => $this->notifications->notifyMatchStatusUpdated($match, $oldStatus, $status));
+
+        // A linked match finishing moves the league fixture's score (average of the linked matches).
+        if (in_array($status, ['completed', 'cancelled'], true)) {
+            $this->fixtures->syncFor($match);
+        }
 
         return $match;
     }
@@ -123,6 +140,7 @@ class MatchService
     {
         return MatchModel::with($this->relations())
             ->select($this->columns())
+            ->where('is_league_fixture', false)   // fixtures aren't streamed; the broadcasters' own matches are what people watch
             ->orderBy('match_date')
             ->get()
             ->mapWithKeys(fn ($m) => [$m->id => $this->formatter->format($m)]);
@@ -132,6 +150,7 @@ class MatchService
     {
         return MatchModel::with($this->relations())
             ->select($this->columns())
+            ->where('is_league_fixture', false)   // fixtures aren't streamed; the broadcasters' own matches are what people watch
             ->orderBy('match_date')
             ->skip($offset)->take($limit)
             ->get()
@@ -150,6 +169,7 @@ class MatchService
 
         return MatchModel::with($this->relations())
             ->select($this->columns())
+            ->where('is_league_fixture', false)   // fixtures aren't streamed; the broadcasters' own matches are what people watch
             ->where('status', $status)
             ->orderBy('match_date')
             ->get()
@@ -169,6 +189,7 @@ class MatchService
 
         return MatchModel::with($this->relations())
             ->select($this->columns())
+            ->where('is_league_fixture', false)   // fixtures aren't streamed; the broadcasters' own matches are what people watch
             ->whereIn('league_id', $leagueIds)
             ->orderBy('match_date')
             ->get()
@@ -192,7 +213,8 @@ class MatchService
         return [
             'id', 'league_id', 'home_club_id', 'away_club_id',
             'referee_id', 'author_id', 'match_date', 'home_score',
-            'away_score', 'status', 'venue', 'home_formation', 'away_formation','slug'
+            'away_score', 'status', 'venue', 'home_formation', 'away_formation','slug',
+            'replay_url', 'is_league_fixture', 'league_match_id'
         ];
     }
 
@@ -217,6 +239,8 @@ class MatchService
             'home_club_id'   => $data['home_club_id'],
             'away_club_id'   => $data['away_club_id'],
             'league_id'      => $data['league_id']      ?? ($data['leagueid'] ?? null),
+            'is_league_fixture' => ! empty($data['is_league_fixture']),
+            'league_match_id'   => empty($data['is_league_fixture']) ? ($data['league_match_id'] ?? null) : null,
             'author_id'      => $authorId?? $data['authorid']?? null,
             'match_rank'     => $this->matchRank($authorId??$data['authorid']),
             'type'           => $user->game_type,

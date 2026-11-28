@@ -4,11 +4,15 @@ namespace App\Models;
 
 class Referee extends BaseUuidModel
 {
+    protected $table = 'referees';
+
     protected $fillable = [
         'name',
         'phone',
         'nationality',
-        'profile_url'
+        'profile_url',
+        'slug',
+        'author_id',
     ];
 
      protected $hidden = [

@@ -12,7 +12,17 @@ final class ReportContext
         public readonly bool $isAdvertiser,
         public readonly ReportPeriod $period,
         public readonly ?string $leagueId = null,
+        // Admin flavours: finance admins see money reports, content admins see content reports, super admins see both.
+        public readonly bool $isSuperAdmin = false,
+        public readonly bool $isFinanceAdmin = false,
+        public readonly bool $isContentAdmin = false,
     ) {}
+
+    /** May this user see revenue / earnings figures? Content admins may not. */
+    public function canSeeMoney(): bool
+    {
+        return ! $this->isAdmin || $this->isSuperAdmin || $this->isFinanceAdmin;
+    }
 
     /**
      * SQL + bindings that limit a query on `matches` (alias $m) to what this user may see:

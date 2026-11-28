@@ -4,6 +4,8 @@ namespace App\Models;
 
 class ClubManager extends BaseUuidModel
 {
+    protected $table = 'club_managers';
+
 
   protected $fillable = [
         'name',
@@ -13,6 +15,7 @@ class ClubManager extends BaseUuidModel
         'club_id',
         'role',
         'author_id',
+        'slug',
     ];
 
      protected $hidden = [

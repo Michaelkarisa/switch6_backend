@@ -13,11 +13,6 @@ class StoreLeagueRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
-            'leaguename' => ['required', 'string', 'max:100'],
-            'name'       => ['nullable', 'string'],
-            'type'       => ['required', 'string'],
-            'logo'       => ['nullable', 'string'],
-        ];
+        return LeagueRules::fields(true);
     }
 }

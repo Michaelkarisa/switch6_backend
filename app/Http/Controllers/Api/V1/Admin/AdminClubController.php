@@ -27,6 +27,7 @@ class AdminClubController extends Controller
             'stadium'      => 'nullable|string|max:255',
             'manager'      => 'nullable|string|max:255',
             'jersey_color' => 'nullable|integer',
+            'gk_jersey_color' => 'nullable|integer',
         ]);
 
         return Api::created($this->clubs->store($data, $request), 'Club created successfully');
@@ -36,11 +37,13 @@ class AdminClubController extends Controller
     {
         $data = $request->validate([
             'name'         => 'sometimes|string|max:255',
+            'display_name' => 'sometimes|string|max:10',
             'city'         => 'nullable|string|max:255',
             'founded_year' => 'nullable|integer|min:1800|max:' . date('Y'),
             'stadium'      => 'nullable|string|max:255',
             'manager'      => 'nullable|string|max:255',
             'jersey_color' => 'nullable|integer',
+            'gk_jersey_color' => 'nullable|integer',
         ]);
 
         return Api::success($this->clubs->update($club, $data, $request), 'Club updated successfully');

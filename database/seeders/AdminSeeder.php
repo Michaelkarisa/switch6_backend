@@ -9,7 +9,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Illuminate\Support\Str;
 /**
- * Seeds the admin role + permissions and creates the first superadmin user.
+ * Seeds the admin roles (superadmin, admin_finance, admin_content) + permissions and creates the first superadmin user.
  *
  * Run: php artisan db:seed --class=AdminSeeder
  *
@@ -51,14 +51,28 @@ class AdminSeeder extends Seeder
         $superAdmin = Role::firstOrCreate(['name' => 'superadmin', 'guard_name' => 'api']);
         $superAdmin->syncPermissions(Permission::all());
 
-        // admin → all except impersonate, force-delete, cache/queue management
-        $admin = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'api']);
-        $admin->syncPermissions(Permission::whereNotIn('name', [
-            'impersonate users',
-            'force delete matches',
-            'manage cache',
-            'manage queue',
+        // admin_finance → subscriptions, ads, payments, revenue
+        $finance = Role::firstOrCreate(['name' => 'admin_finance', 'guard_name' => 'api']);
+        $finance->syncPermissions(Permission::whereIn('name', [
+            'view users', 'manage plans', 'grant subscriptions', 'revoke subscriptions',
+            'extend subscriptions', 'manage advertisements', 'manage payments', 'view revenue',
         ])->get());
+
+        // admin_content → matches, clubs, leagues, players, referees
+        $content = Role::firstOrCreate(['name' => 'admin_content', 'guard_name' => 'api']);
+        $content->syncPermissions(Permission::whereIn('name', [
+            'view users', 'view all matches', 'reassign matches', 'view analytics',
+        ])->get());
+
+        // The old catch-all "admin" role no longer exists: anyone who had it becomes a content admin.
+        if ($legacy = Role::where('name', 'admin')->where('guard_name', 'api')->first()) {
+            User::role('admin', 'api')->get()->each(function (User $u) {
+                $u->removeRole('admin');
+                $u->assignRole('admin_content');
+                $u->update(['role' => 'admin_content']);
+            });
+            $legacy->delete();
+        }
 
         // ── First superadmin user ──────────────────────────────────────────
         $email    = env('ADMIN_EMAIL',    'admin@switch6.com');

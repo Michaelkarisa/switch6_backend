@@ -25,6 +25,8 @@ class FinancialReport extends AbstractReport
 
     public function roles(): array { return ['admin', 'broadcaster', 'advertiser']; }
 
+    public function adminScopes(): array { return ['finance']; }
+
     private function mode(ReportContext $c): string
     {
         return $c->isAdmin ? 'admin' : ($c->isBroadcaster ? 'broadcaster' : 'advertiser');
@@ -68,7 +70,7 @@ class FinancialReport extends AbstractReport
 
         if ($this->mode($c) === 'admin') {
             $r = $this->one("SELECT COALESCE(SUM(amount),0) AS revenue, COUNT(*) AS tx,
-                    COALESCE(SUM(CASE WHEN type = 'subscription' THEN amount ELSE 0 END),0) AS subs,
+                    COALESCE(SUM(CASE WHEN type IN ('subscription', 'match_pass') THEN amount ELSE 0 END),0) AS subs,
                     COALESCE(SUM(CASE WHEN type = 'advertisement' THEN amount ELSE 0 END),0) AS ads
                 FROM payments WHERE status = 'completed' AND paid_at BETWEEN ? AND ?", [$s, $e]);
 
@@ -146,7 +148,7 @@ class FinancialReport extends AbstractReport
         foreach ($byType as $r) {
             $d = substr((string) $r['d'], 0, 10);
             $all[$d] = ($all[$d] ?? 0) + (float) $r['v'];
-            if ($r['type'] === 'subscription') {
+            if (in_array($r['type'], ['subscription', 'match_pass'], true)) {
                 $subs[$d] = (float) $r['v'];
             } else {
                 $ads[$d] = ($ads[$d] ?? 0) + (float) $r['v'];
@@ -311,7 +313,7 @@ class FinancialReport extends AbstractReport
                     $this->col('amount', 'Amount', 'currency'), $this->col('status', 'Status'),
                 ], array_map(fn ($r) => [
                     'date' => $r['created_at'],
-                    'what' => $r['what'] === 'subscription' ? 'Plan subscription' : ($r['what'] === 'advertisement' ? 'Advertisement' : $r['what']),
+                    'what' => $r['what'] === 'subscription' ? 'Plan subscription' : ($r['what'] === 'match_pass' ? 'Match pass' : ($r['what'] === 'advertisement' ? 'Advertisement' : $r['what'])),
                     'amount' => (float) $r['amount'], 'status' => $this->nice($r['status']),
                 ], $recent)),
             ],

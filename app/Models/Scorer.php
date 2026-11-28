@@ -4,6 +4,8 @@ namespace App\Models;
 
 class Scorer extends BaseAppendOnlyModel
 {
+    protected $table = 'scorers';
+
     protected $fillable = [
         'match_id',
         'player_id',

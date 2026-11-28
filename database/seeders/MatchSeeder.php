@@ -7,28 +7,25 @@ use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Database\Seeders\Concerns\PicksSeedUsers;
 use Illuminate\Validation\Rules\Exists;
 
 class MatchSeeder extends Seeder
 {
+    use PicksSeedUsers;
+
     public function run(): void
     {
         $clubs    = DB::table('clubs')->pluck('id', 'name');
         $leagues  = DB::table('leagues')->pluck('id');
         $referees = DB::table('referees')->pluck('id', 'name');
-        $users    = DB::table('users')->pluck('id', 'email');
 
         $playersByClub = DB::table('players')
             ->get()
             ->groupBy('club_id');
 
-        //$leagueId = $leagues['Football Kenya Federation Premier League'];
-        $authorId = $users['michaelkarisa49@gmail.com'];
-
         $refList = array_values($referees->toArray());
         $clubList = array_values($clubs->toArray());
-         $this->command->info("Clubs: {$clubs}");
-         $this->command->info("Users: {$users}");
         // $this->command->info("ClubList: {$clubList}");
         // ─────────────────────────────────────────────
         // HELPERS
@@ -38,13 +35,13 @@ class MatchSeeder extends Seeder
 
             // fallback safe cycle if not enough players
             if ($list->count() < $count) {
-                $list = $list->merge($list)->merge($list);
+                $list = $list->merge($list)->merge($list)->unique('id')->values();   // lineups are unique per (match, player)
             }
 
             return $list->take($count);
         };
 
-        $makeLineups = function ($matchId, $clubId, $players, $formation) {
+        $makeLineups = function ($matchId, $clubId, $players, $formation, $authorId) {
 
             $xiPositions = match ($formation) {
                 '4-3-3' => ['GK','RB','CB','CB','LB','CM','CM','CM','RW','ST','LW'],
@@ -63,6 +60,7 @@ class MatchSeeder extends Seeder
                     'match_id'   => $matchId,
                     'player_id'  => $p->id,
                     'club_id'    => $clubId,
+                    'author_id'  => $authorId,
                     'position'   => $this->position($p,$xiPositions,$i),
                     'is_starter' => true,
                     'minute_in'  => null,
@@ -78,6 +76,7 @@ class MatchSeeder extends Seeder
                     'match_id'   => $matchId,
                     'player_id'  => $p->id,
                     'club_id'    => $clubId,
+                    'author_id'  => $authorId,
                     'position'   => $p->position,
                     'is_starter' => false,
                     'minute_in'  => null,
@@ -99,6 +98,14 @@ class MatchSeeder extends Seeder
             ['home'=>1,'away'=>2,'status'=>'completed','score'=>[0,3],'venue'=>'Kasarani Stadium'],
             ['home'=>0,'away'=>2,'status'=>'live','score'=>[1,0],'venue'=>'Nyayo Stadium'],
             ['home'=>3,'away'=>1,'status'=>'scheduled','score'=>[0,0],'venue'=>'Bukhungu Stadium'],
+            ['home'=>4,'away'=>5,'status'=>'completed','score'=>[3,2],'venue'=>'Kasarani Annex'],
+            ['home'=>5,'away'=>0,'status'=>'completed','score'=>[0,0],'venue'=>'Ulinzi Sports Complex'],
+            ['home'=>2,'away'=>4,'status'=>'completed','score'=>[2,0],'venue'=>'Ruaraka Grounds'],
+            ['home'=>1,'away'=>3,'status'=>'live','score'=>[1,1],'venue'=>'Kasarani Stadium'],
+            ['home'=>0,'away'=>4,'status'=>'scheduled','score'=>[0,0],'venue'=>'Nyayo Stadium'],
+            ['home'=>2,'away'=>5,'status'=>'scheduled','score'=>[0,0],'venue'=>'Ruaraka Grounds'],
+            ['home'=>3,'away'=>0,'status'=>'scheduled','score'=>[0,0],'venue'=>'Bukhungu Stadium'],
+            ['home'=>4,'away'=>1,'status'=>'scheduled','score'=>[0,0],'venue'=>'Kasarani Annex'],
         ];
 
         $allLineups = [];
@@ -118,6 +125,7 @@ class MatchSeeder extends Seeder
             $this->command->info("HomeTeam. Name: {$ch->name}");
             $this->command->info("AwayTeam. Name: {$ca->name}");
            
+            $authorId = $this->broadcasterId();   // a different broadcaster may own each match
             DB::table('matches')->insert([
                 'id'             => $matchId,
                 'league_id'      => $leagues->random(),
@@ -126,7 +134,7 @@ class MatchSeeder extends Seeder
                 'away_club_id'   => $awayId,
                 'referee_id'     => $refList[array_rand($refList)],
                 'author_id'      => $authorId,
-                'match_date'     => now()->subDays(rand(1, 10)),
+                'match_date'     => $fixture['status'] === 'scheduled' ? now()->addDays(rand(1, 14)) : now()->subDays(rand(1, 30)),
                 'home_score'     => $fixture['score'][0],
                 'away_score'     => $fixture['score'][1],
                 'status'         => $fixture['status'],
@@ -155,13 +163,13 @@ class MatchSeeder extends Seeder
             // HOME LINEUP
             $allLineups = array_merge(
                 $allLineups,
-                $makeLineups($matchId, $homeId, $pickPlayers($homePlayers, 16), '4-3-3')
+                $makeLineups($matchId, $homeId, $pickPlayers($homePlayers, 16), '4-3-3', $authorId)
             );
 
             // AWAY LINEUP
             $allLineups = array_merge(
                 $allLineups,
-                $makeLineups($matchId, $awayId, $pickPlayers($awayPlayers, 16), '4-4-2')
+                $makeLineups($matchId, $awayId, $pickPlayers($awayPlayers, 16), '4-4-2', $authorId)
             );
         }
 

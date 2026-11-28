@@ -71,6 +71,76 @@ class MpesaService
         }
     }
 
+    /** Can we ask Safaricom about a receipt? Needs live M-Pesa, an API operator and the callback URLs. */
+    public function canVerifyReceipts(): bool
+    {
+        return (bool) config('services.mpesa.enabled')
+            && config('services.mpesa.initiator')
+            && $this->securityCredential()
+            && config('services.mpesa.verification_result_url')
+            && config('services.mpesa.verification_timeout_url');
+    }
+
+    /**
+     * Ask Safaricom (Transaction Status API) about a receipt. The answer is NOT in this response: it is posted later to
+     * the result URL. `$resultUrl` / `$timeoutUrl` carry the verification id so the answer finds its way back.
+     *
+     * @return array{ok: bool, conversation_id: ?string, raw: array}
+     */
+    public function queryReceipt(string $receipt, string $resultUrl, string $timeoutUrl): array
+    {
+        try {
+            $token = $this->accessToken();
+            if (! $token) {
+                return ['ok' => false, 'conversation_id' => null, 'raw' => ['error' => 'Could not obtain M-Pesa access token']];
+            }
+
+            $response = Http::withToken($token)->timeout(20)->post($this->baseUrl().'/mpesa/transactionstatus/v1/query', [
+                'Initiator'          => config('services.mpesa.initiator'),
+                'SecurityCredential' => $this->securityCredential(),
+                'CommandID'          => 'TransactionStatusQuery',
+                'TransactionID'      => $receipt,
+                'PartyA'             => (string) config('services.mpesa.shortcode'),
+                'IdentifierType'     => '4',                       // 4 = organisation shortcode
+                'ResultURL'          => $resultUrl,
+                'QueueTimeOutURL'    => $timeoutUrl,
+                'Remarks'            => 'Verify receipt',
+                'Occasion'           => 'Payment verification',
+            ]);
+
+            $data = $response->json() ?? [];
+
+            return [
+                'ok'              => $response->successful() && (string) ($data['ResponseCode'] ?? null) === '0',
+                'conversation_id' => $data['OriginatorConversationID'] ?? $data['ConversationID'] ?? null,
+                'raw'             => $data,
+            ];
+        } catch (\Throwable $e) {
+            Log::error('mpesa receipt query failed', ['receipt' => $receipt, 'error' => $e->getMessage()]);
+
+            return ['ok' => false, 'conversation_id' => null, 'raw' => ['error' => $e->getMessage()]];
+        }
+    }
+
+    /** The initiator password encrypted with Safaricom's public certificate: given ready-made, or built from the password + certificate. */
+    private function securityCredential(): ?string
+    {
+        if ($ready = config('services.mpesa.security_credential')) {
+            return (string) $ready;
+        }
+        $password = config('services.mpesa.initiator_password');
+        $cert     = config('services.mpesa.cert_path');
+        if (! $password || ! $cert || ! is_readable($cert)) {
+            return null;
+        }
+        $encrypted = '';
+        if (! openssl_public_encrypt((string) $password, $encrypted, (string) file_get_contents($cert), OPENSSL_PKCS1_PADDING)) {
+            return null;
+        }
+
+        return base64_encode($encrypted);
+    }
+
     private function accessToken(): ?string
     {
         return Cache::remember('mpesa_access_token', 55 * 60, function () {

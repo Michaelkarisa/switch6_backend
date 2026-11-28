@@ -4,6 +4,8 @@ namespace App\Models;
 
 class Transaction extends BaseAppendOnlyModel
 {
+    protected $table = 'transactions';
+
     protected $fillable = [
         'reference',
         'transaction_code',

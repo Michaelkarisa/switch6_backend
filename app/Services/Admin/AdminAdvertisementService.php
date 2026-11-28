@@ -5,7 +5,9 @@ namespace App\Services\Admin;
 use App\Models\AdEvent;
 use App\Models\Payment;
 use App\Models\Advertisement;
+use App\Models\User;
 use App\Services\AuditLogService;
+use App\Services\BidRefundService;
 use App\Services\PaymentPurposeService;
 use App\Services\PaymentService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -18,6 +20,7 @@ class AdminAdvertisementService
         private AuditLogService $audit,
         private PaymentService $payments,
         private PaymentPurposeService $purposes,
+        private BidRefundService $refunds,
     ) {}
 
     public function paginate(Request $request): LengthAwarePaginator
@@ -178,15 +181,17 @@ class AdminAdvertisementService
         return $payment->fresh()->load('user:id,name,email');
     }
 
-    public function refundPayment(Payment $payment, ?Request $request = null): Payment
+    /**
+     * Refund a payment. Bids come back at 95% (5% is the non-refundable bid cost); other ad payments in
+     * full; nothing at all for an advertiser suspended for a violation.
+     *
+     * @return array{payment: Payment, refunded: int, fee_kept: int}
+     */
+    public function refundPayment(Payment $payment, User $admin): array
     {
-        $payment->update(['status' => 'refunded']);
+        $result = $this->refunds->refundPayment($payment, $admin);
 
-        $this->audit->log('admin_payment_refunded', 'payments', 'Admin refunded ad payment',
-            ['payment_id' => $payment->id, 'amount' => $payment->amount],
-            $payment, $request);
-
-        return $payment->fresh();
+        return ['payment' => $payment->fresh()] + $result;
     }
 
     public function revenueBreakdown(): array

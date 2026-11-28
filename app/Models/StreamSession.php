@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StreamSession extends BaseAppendOnlyModel
 {
+    protected $table = 'stream_sessions';
+
     use HasFactory;
 
     protected $fillable = [

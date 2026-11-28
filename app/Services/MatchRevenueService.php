@@ -30,7 +30,7 @@ class MatchRevenueService
         $sharePercent = (float) config('ads.broadcaster_revenue_share_percent', 50);
         $results = collect();
 
-        foreach (['before_match', 'halftime', 'fulltime'] as $period) {
+        foreach (AdPricingService::PERIODS as $period) {
             $gross = (int) MatchBid::forPeriod($match->id, $period)->won()->sum('amount');
 
             if ($gross <= 0) {

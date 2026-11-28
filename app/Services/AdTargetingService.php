@@ -33,14 +33,27 @@ class AdTargetingService
     }
 
     /**
-     * Ads eligible to play for a given match+period, specific (bid-won)
-     * slots first, then general campaigns filling any remaining slots.
+     * Ads to play for a match + period, in priority order:
+     *
+     *   1. league sponsors  - won league bids; they play in every match of the league
+     *   2. match bidders    - won per-match bids
+     *   3. general ads      - advertiser campaigns bought by slot, plus the broadcaster's OWN self ads,
+     *                         only used to fill whatever is left of the period's slots
+     *
+     * Bidders always beat general ads. A broadcaster's self ads never play on someone else's match.
      */
     public function getads(string $matchId, string $period): array
     {
-        $matchAuthorId = MatchModel::where('id', $matchId)->value('author_id');
+        $match         = MatchModel::select('id', 'author_id', 'league_id')->find($matchId);
+        $matchAuthorId = $match?->author_id;
 
-        $specific = \App\Models\MatchBid::with('ad')
+        $leagueWinners = $match?->league_id
+            ? \App\Models\LeagueBid::with('ad')
+                ->forPeriod($match->league_id, $period)->won()->orderBy('slot_rank')->get()
+                ->pluck('ad')->filter(fn ($ad) => $ad && $ad->status === 'active')->values()
+            : collect();
+
+        $matchWinners = \App\Models\MatchBid::with('ad')
             ->forPeriod($matchId, $period)
             ->won()
             ->orderBy('slot_rank')
@@ -49,17 +62,19 @@ class AdTargetingService
             ->filter(fn ($ad) => $ad && $ad->status === 'active')
             ->values();
 
-        $generalNeeded = max(0, config('ads.slots_per_period', 5) - $specific->count());
+        $bidders = $leagueWinners->merge($matchWinners)->unique('id')->values();
+
+        $generalNeeded = max(0, (int) config('ads.slots_per_period', 5) - $bidders->count());
 
         $general = collect();
         if ($generalNeeded > 0) {
             $general = Advertisement::where('status', 'active')
-                ->where('campaign_type', 'general')
+                ->whereIn('campaign_type', ['general', 'self'])
                 ->where(function ($q) use ($period) {
                     $q->where('period', $period)->orWhereNull('period');
                 })
                 ->where(function ($q) use ($matchAuthorId) {
-                    // Same self-advertise restriction as pickBestAd().
+                    // Self ads (broadcaster_id set) play only on that broadcaster's own matches.
                     $q->whereNull('broadcaster_id')->orWhere('broadcaster_id', $matchAuthorId);
                 })
                 ->get()
@@ -69,7 +84,9 @@ class AdTargetingService
                 ->values();
         }
 
-        return $specific->merge($general)->values()->all();
+        return $bidders->merge($general)->values()
+            ->each(fn ($ad) => $ad->setAttribute('layout', AdLayout::for($ad, $period)))   // how the player lays this ad out
+            ->all();
     }
 
     /**
@@ -79,6 +96,11 @@ class AdTargetingService
      */
     private function eligible(Advertisement $ad, ?string $matchId, ?string $period): bool
     {
+        // Full-screen video never interrupts play: first_half / second_half are image-only.
+        if ($ad->file_type === 'video' && in_array($period, AdPricingService::IN_MATCH_PERIODS, true)) {
+            return false;
+        }
+
         if (! empty($ad->periods) && $period !== null && ! in_array($period, $ad->periods, true)) {
             return false;
         }

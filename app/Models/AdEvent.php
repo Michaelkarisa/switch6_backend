@@ -4,6 +4,8 @@ namespace App\Models;
 
 class AdEvent extends BaseAppendOnlyModel
 {
+    protected $table = 'ad_events';
+
     protected $fillable = [
         'match_id',
         'advertisement_id',

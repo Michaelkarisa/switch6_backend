@@ -18,11 +18,15 @@ class Payment extends BaseAppendOnlyModel
         'notes',
         'phone',
         'type',
+        'refunded_amount',
+        'refunded_at',
     ];
 
     protected $casts = [
         'amount' => 'integer',
         'paid_at'    => 'datetime',
+        'refunded_amount' => 'integer',
+        'refunded_at' => 'datetime',
     ];
 
     // ── Relationships ─────────────────────────────────────────────────────
@@ -42,6 +46,11 @@ class Payment extends BaseAppendOnlyModel
     public function matchBids()
     {
         return $this->hasMany(MatchBid::class, 'payment_id');
+    }
+
+    public function leagueBids()
+    {
+        return $this->hasMany(LeagueBid::class, 'payment_id');
     }
 
     /** The ad (general or bid campaign) this payment is for, if any. */

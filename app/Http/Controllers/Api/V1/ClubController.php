@@ -23,10 +23,16 @@ class ClubController extends Controller
         );
     }
 
+    /** GET /v1/clubs/lookup?q= — lightweight name search (transfers, pickers) */
+    public function lookup(Request $request): JsonResponse
+    {
+        return Api::success($this->clubs->lookup((string) $request->query('q', '')), 'Clubs fetched successfully');
+    }
+
     /** POST /v1/clubs */
     public function store(StoreClubRequest $request): JsonResponse
     {
-        $club = $this->clubs->create([...$request->validated(), 'author_id' => $request->user()->id]);
+        $club = $this->clubs->create([...$request->validated(), 'author_id' => $request->user()->id], $request->allFiles());
 
         return Api::created($club, 'Club added successfully', ['club_id' => $club->id]);
     }
@@ -46,13 +52,7 @@ class ClubController extends Controller
     /** DELETE /v1/clubs/{club} */
     public function destroy(Request $request, Club $club): JsonResponse
     {
-        $user    = $request->user();
-        $isAdmin = $user->hasRole('admin') || $user->hasRole('superadmin');
-        if (! $isAdmin && $club->author_id !== $user->id) {
-            return Api::forbidden('You can only delete clubs you own');
-        }
-
-        $this->clubs->delete($club);
+        $this->clubs->delete($club, $request->user());
 
         return Api::success(null, 'Club deleted successfully');
     }

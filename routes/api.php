@@ -12,12 +12,19 @@ use App\Http\Controllers\Api\V1\ClubLeagueManagementController;
 use App\Http\Controllers\Api\V1\DownloadController;
 use App\Http\Controllers\Api\V1\GoalController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\AdvertiserBidsController;
+use App\Http\Controllers\Api\V1\LeagueBidController;
+use App\Http\Controllers\Api\V1\LeagueCampaignController;
 use App\Http\Controllers\Api\V1\LeagueController;
+use App\Http\Controllers\Api\V1\UserAccountController;
+use App\Http\Controllers\Api\V1\UserNotificationController;
 use App\Http\Controllers\Api\V1\LineupController;
 use App\Http\Controllers\Api\V1\MatchAnalyticsController;
 use App\Http\Controllers\Api\V1\MatchBidController;
 use App\Http\Controllers\Api\V1\MatchController;
 use App\Http\Controllers\Api\V1\MatchViewsController;
+use App\Http\Controllers\Api\V1\MatchReplayController;
+use App\Http\Controllers\Api\V1\LeagueFixtureController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PaymentCallbackController;
 use App\Http\Controllers\Api\V1\PlanController;
@@ -75,10 +82,23 @@ Route::prefix('v1')->middleware(['rate.limit:60,1', 'cache.response:10'])->group
 Route::get('v1/health',            [HealthController::class, 'index']);
 Route::get('v1/download/{version?}', [DownloadController::class, 'downloadApk']);
 Route::post('v1/payments/mpesa/callback', [PaymentCallbackController::class, 'mpesa']);
+// Safaricom's answer to a receipt look-up; the signed query string (?v=&s=) says which verification it belongs to.
+Route::post('v1/payments/mpesa/verification/result',  [PaymentCallbackController::class, 'verificationResult']);
+Route::post('v1/payments/mpesa/verification/timeout', [PaymentCallbackController::class, 'verificationTimeout']);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Authenticated — ALL roles (broadcaster, advertiser, admin)
 // ─────────────────────────────────────────────────────────────────────────────
+// The web app polls GET /user/notifications every 5 s (no websockets), so it gets a roomier limit.
+Route::prefix('v1/user')->middleware(['auth:sanctum', 'active.user', 'rate.limit:240,1'])->group(function () {
+    Route::get('notifications', [UserNotificationController::class, 'index']);
+    Route::get('settings',      [UserAccountController::class, 'showSettings']);
+});
+Route::prefix('v1/user')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1'])->group(function () {
+    Route::put('settings', [UserAccountController::class, 'updateSettings']);
+    Route::put('profile',  [UserAccountController::class, 'updateProfile']);
+});
+
 Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1'])->group(function () {
     // Auth management
     Route::post('auth/logout',           [AuthController::class, 'logout']);
@@ -91,7 +111,9 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1
     Route::post('notifications/read-all',            [NotificationController::class, 'markAllRead']);
     Route::delete('notifications/{notification}',    [NotificationController::class, 'destroy']);
     // Plans & subscriptions
-    Route::post('plans/{plan}/subscribe', [PlanController::class, 'subscribe'])->middleware('idempotency');
+    Route::post('plans/{plan}/subscribe', [PlanController::class, 'subscribe'])->middleware('idempotency:300');
+    Route::post('match-passes',           [PlanController::class, 'buyMatchPass'])->middleware('idempotency:300');
+    Route::get ('match-passes',           [PlanController::class, 'matchPasses']);
     Route::delete('subscriptions/{subscription}', [PlanController::class, 'cancel']);
     Route::get('subscriptions/current',           [PlanController::class, 'current']);
     Route::get('subscriptions/history',           [PlanController::class, 'history']);
@@ -104,11 +126,13 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1
 // ─────────────────────────────────────────────────────────────────────────────
 // Broadcaster + Admin — match & lineup management
 // ─────────────────────────────────────────────────────────────────────────────
-Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1', 'idempotency'])->group(function () {
+Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1', 'idempotency:15'])->group(function () {
     // Matches
     Route::post  ('matches',                    [MatchController::class, 'store']);
+    Route::get   ('leagues/{league}/fixtures',  [LeagueFixtureController::class, 'index']);
     Route::put   ('matches/{match}',            [MatchController::class, 'update']);
     Route::get   ('matches/{match}/analytics',  [MatchAnalyticsController::class, 'show']);
+    Route::get   ('matches/{match}/replay',     [MatchReplayController::class, 'show']);
     Route::post  ('matches/{match}/status',     [MatchController::class, 'updateStatus']);
     Route::delete('delete-matches/{match}',     [MatchController::class, 'destroy']);
     // Lineups
@@ -124,7 +148,13 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     Route::delete('clubs/{club}',       [ClubController::class, 'destroy']);
     Route::post  ('players',            [PlayerController::class, 'store']);
     Route::post  ('players/batch',      [PlayerController::class, 'batchStore']);
+    Route::get   ('players/{player}',            [PlayerController::class, 'show']);
+    Route::get   ('players/{player}/analytics',  [PlayerController::class, 'analytics']);
+    Route::put   ('players/{player}',            [PlayerController::class, 'update']);
+    Route::post  ('players/{player}/transfer',   [PlayerController::class, 'transfer']);
     Route::delete('players/{player}',   [PlayerController::class, 'destroy']);
+    Route::get   ('clubs/lookup',       [ClubController::class, 'lookup']);
+    Route::put   ('clubs/{club}/edit-policy', [ClubLeagueManagementController::class, 'setEditPolicy']);
     Route::post  ('league',             [LeagueController::class, 'store']);
     Route::post  ('referee',            [RefereeController::class, 'store']);
     // Owner-scoped club / league management (author_id = owner)
@@ -165,21 +195,35 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     // Advertisements (create, view, delete own)
     Route::get   ('ads',                           [AdvertisementController::class, 'index']);
     Route::get   ('ads/pricing',                   [AdvertisementController::class, 'pricing']);   // before ads/{advertisement}
-    Route::post  ('ads',                           [AdvertisementController::class, 'store'])->middleware('idempotency');
+    Route::post  ('ads',                           [AdvertisementController::class, 'store'])->middleware('idempotency:300');
+    Route::post  ('ads/self',                      [AdvertisementController::class, 'storeSelf'])->middleware('idempotency:300');
+    Route::post  ('ads/banner',                    [AdvertisementController::class, 'storeBanner'])->middleware('idempotency:300');
+    Route::get   ('ads/self/usage',                [AdvertisementController::class, 'selfUsage']);
     Route::get   ('ads/{advertisement}',           [AdvertisementController::class, 'show']);
     Route::patch ('ads/{advertisement}/status',    [AdvertisementController::class, 'updateStatus']); // owner pause / resume
     Route::delete('ads/{advertisement}',           [AdvertisementController::class, 'destroy']);
     Route::get   ('ads/{advertisement}/analytics', [AdvertisementAnalyticsController::class, 'show']);
     Route::get   ('ads/{advertisement}/payments',  [PaymentController::class, 'index']);
-    Route::post  ('ads/{advertisement}/payments',  [AdvertisementController::class, 'pay'])->middleware('idempotency'); // pay now / retry
+    Route::post  ('ads/{advertisement}/payments',  [AdvertisementController::class, 'pay'])->middleware('idempotency:90'); // pay now / retry
     // Match bids (bid tab)
     Route::get ('match-bids/matches',    [MatchBidController::class, 'matches']);
     Route::get ('match-bids/base-price', [MatchBidController::class, 'basePrice']);
     Route::get ('match-bids/status',     [MatchBidController::class, 'status']);
-    Route::post('match-bids',            [MatchBidController::class, 'store'])->middleware('idempotency');
+    Route::post('match-bids',            [MatchBidController::class, 'store'])->middleware('idempotency:300');
     Route::get ('match-bids/my',         [MatchBidController::class, 'my']);
+    // League sponsorship (vetted advertisers only)
+    Route::get ('league-bids/leagues',   [LeagueBidController::class, 'leagues']);
+    Route::get ('league-bids/status',    [LeagueBidController::class, 'status']);
+    Route::post('league-bids',           [LeagueBidController::class, 'store'])->middleware('idempotency:300');
+    Route::get ('league-bids/my',        [LeagueBidController::class, 'my']);
+    Route::get ('league-campaigns',       [LeagueCampaignController::class, 'index']);
+    Route::get ('league-campaigns/{ad}',  [LeagueCampaignController::class, 'show']);
+    Route::get ('advertiser/bids',        [AdvertiserBidsController::class, 'index']);
+    Route::get ('advertiser/bid-fee',     [AdvertiserBidsController::class, 'fee']);
+    Route::get ('advertiser/profile',    [LeagueBidController::class, 'profile']);
+    Route::post('advertiser/league-sponsor/apply', [LeagueBidController::class, 'apply']);
     //  payments
-    Route::post('payments/{payment}/retry',    [PaymentController::class, 'retry'])->middleware('idempotency');
+    Route::post('payments/{payment}/retry',    [PaymentController::class, 'retry'])->middleware('idempotency:90');
     // No customer-facing confirm: customers email their M-Pesa reference to support and an admin verifies it
     // (POST /v1/admin/payments/{payment}/confirm).
     Route::post('payments/{payment}/fail',     [PaymentController::class, 'fail']);
@@ -211,6 +255,8 @@ Route::post('/stream-events',                [StreamEventController::class, 'sto
 Route::delete('/stream-events/{id}',         [StreamEventController::class, 'destroy']);
 // ── stream_views (media-server view-count tick) ────────────────────────────
 Route::post('/stream-views',                 [MatchViewsController::class, 'storeFromStream']);
+// ── stream_replay (media server posts the HLS URL when a match completes; X-Media-Key secret) ──
+Route::post('/stream-replay',                [MatchReplayController::class, 'store']);
 // ── broadcaster_rank ─────────────────────────────────────────────────────
 Route::get('/broadcaster-rank/{broadcasterId}',               [BroadcasterRankController::class, 'show']);
 Route::get('/broadcaster-rank/{broadcasterId}/highest-views', [BroadcasterRankController::class, 'highestViews']);

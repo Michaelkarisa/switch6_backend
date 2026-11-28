@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Models\User;
 use App\Services\Reports\Builders\AdvertisingReport;
 use App\Services\Reports\Builders\AudienceReport;
+use App\Services\Reports\Builders\ClubsPlayersReport;
 use App\Services\Reports\Builders\FinancialReport;
 use App\Services\Reports\Builders\LeaguePerformanceReport;
 use App\Services\Reports\Builders\MatchPerformanceReport;
@@ -18,7 +19,9 @@ use InvalidArgumentException;
  * (summary KPIs with previous-period comparison, trends, breakdowns, tables, highlights), so the UI and the CSV
  * export work for all of them.
  *
- *   admin        everything, platform-wide
+ *   super admin    everything, platform-wide
+ *   finance admin  financial + advertising only (no match / league / club content)
+ *   content admin  match, league, audience, clubs & players only (no money)
  *   broadcaster  financial, league, match, advertising, audience: their own matches and earnings
  *   advertiser   financial, advertising: their own campaigns
  */
@@ -35,6 +38,7 @@ class ReportService
             new MatchPerformanceReport(),
             new AdvertisingReport(),
             new AudienceReport(),
+            new ClubsPlayersReport(),
             new PlatformReport(),
         ];
     }
@@ -43,11 +47,14 @@ class ReportService
     {
         return new ReportContext(
             userId: (string) $user->id,
-            isAdmin: $user->hasRole('admin') || $user->hasRole('superadmin'),
+            isAdmin: $user->isAnyAdmin(),
             isBroadcaster: $user->hasRole('broadcaster'),
             isAdvertiser: $user->hasRole('advertiser'),
             period: $period,
             leagueId: $leagueId ?: null,
+            isSuperAdmin: $user->isSuperAdmin(),
+            isFinanceAdmin: $user->hasRole('admin_finance'),
+            isContentAdmin: $user->hasRole('admin_content'),
         );
     }
 
