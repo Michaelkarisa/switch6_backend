@@ -40,6 +40,7 @@ class MatchFormatterService
             'status' => $match->status,
             // Only the flag: the URL itself is served by the access-checked /matches/{id}/replay endpoint.
             'is_league_fixture' => (bool) $match->is_league_fixture,
+            'flagged'           => $match->flagged_at !== null,   // flagged for misconduct: earns no ad revenue
             'league_match_id'   => $match->league_match_id,
             'has_replay' => ! empty($match->replay_url),
             'views' => $match->matchViews()??0,

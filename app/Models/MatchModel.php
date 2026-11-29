@@ -21,6 +21,9 @@ class MatchModel extends BaseUuidModel
         'venue',
         'highlights',
         'replay_url',
+        'flagged_at',
+        'flag_reason',
+        'flagged_by',
         'replay_posted_at',
         'streamkeys',
         'home_formation',
@@ -33,6 +36,7 @@ class MatchModel extends BaseUuidModel
     protected $casts = [
         'match_date' => 'datetime',
         'replay_posted_at' => 'datetime',
+        'flagged_at' => 'datetime',
         'is_league_fixture' => 'boolean',
         'home_score' => 'integer',
         'away_score' => 'integer',

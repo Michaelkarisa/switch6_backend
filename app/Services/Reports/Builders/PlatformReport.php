@@ -41,8 +41,8 @@ class PlatformReport extends AbstractReport
             'new_users'         => $n('SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?'),
             'active_users'      => $n('SELECT COUNT(DISTINCT user_id) AS n FROM logins WHERE login_at BETWEEN ? AND ?'),
             'new_subscriptions' => $n("SELECT COUNT(*) AS n FROM user_plan_subscriptions
-                WHERE deleted_at IS NULL AND status IN ('active','expired','cancelled') AND created_at BETWEEN ? AND ?"),
-            'cancellations'     => $n('SELECT COUNT(*) AS n FROM user_plan_subscriptions WHERE deleted_at IS NULL AND cancelled_at BETWEEN ? AND ?'),
+                WHERE status IN ('active','expired','cancelled') AND created_at BETWEEN ? AND ?"),
+            'cancellations'     => $n('SELECT COUNT(*) AS n FROM user_plan_subscriptions WHERE cancelled_at BETWEEN ? AND ?'),
             'new_ads'           => $n('SELECT COUNT(*) AS n FROM advertisements WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?'),
             'matches_created'   => $n('SELECT COUNT(*) AS n FROM matches WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?'),
         ];
@@ -57,7 +57,7 @@ class PlatformReport extends AbstractReport
 
         $users = $this->daily('SELECT DATE(created_at) AS d, COUNT(*) AS v FROM users WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ? GROUP BY DATE(created_at)', $b);
         $subs  = $this->daily("SELECT DATE(created_at) AS d, COUNT(*) AS v FROM user_plan_subscriptions
-            WHERE deleted_at IS NULL AND status IN ('active','expired','cancelled') AND created_at BETWEEN ? AND ? GROUP BY DATE(created_at)", $b);
+            WHERE status IN ('active','expired','cancelled') AND created_at BETWEEN ? AND ? GROUP BY DATE(created_at)", $b);
         $ads   = $this->daily('SELECT DATE(created_at) AS d, COUNT(*) AS v FROM advertisements WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ? GROUP BY DATE(created_at)', $b);
         $logins = $this->daily('SELECT DATE(login_at) AS d, COUNT(*) AS v FROM logins WHERE login_at BETWEEN ? AND ? GROUP BY DATE(login_at)', $b);
 
@@ -67,14 +67,14 @@ class PlatformReport extends AbstractReport
         $newByRole   = $this->rows("SELECT COALESCE(role, 'unknown') AS label, COUNT(*) AS total FROM users
             WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ? GROUP BY role ORDER BY total DESC", $b);
         $byPlan      = $this->rows("SELECT pl.name AS label, COUNT(*) AS total FROM user_plan_subscriptions s JOIN plans pl ON pl.id = s.plan_id
-            WHERE s.deleted_at IS NULL AND s.status = 'active' AND s.expires_at > ? GROUP BY pl.id, pl.name ORDER BY total DESC", [$now]);
-        $subStatus   = $this->rows('SELECT status AS label, COUNT(*) AS total FROM user_plan_subscriptions WHERE deleted_at IS NULL GROUP BY status ORDER BY total DESC');
+            WHERE s.status = 'active' AND s.expires_at > ? GROUP BY pl.id, pl.name ORDER BY total DESC", [$now]);
+        $subStatus   = $this->rows('SELECT status AS label, COUNT(*) AS total FROM user_plan_subscriptions GROUP BY status ORDER BY total DESC');
         $adStatus    = $this->rows('SELECT status AS label, COUNT(*) AS total FROM advertisements WHERE deleted_at IS NULL GROUP BY status ORDER BY total DESC');
 
         $newest = $this->rows('SELECT name, email, role, created_at FROM users WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 10', $b);
 
         $highlights = [];
-        $exp = (int) ($this->one("SELECT COUNT(*) AS n FROM user_plan_subscriptions WHERE deleted_at IS NULL AND status = 'active' AND expires_at BETWEEN ? AND ?", [$now, $in7])['n'] ?? 0);
+        $exp = (int) ($this->one("SELECT COUNT(*) AS n FROM user_plan_subscriptions WHERE status = 'active' AND expires_at BETWEEN ? AND ?", [$now, $in7])['n'] ?? 0);
         if ($exp > 0) {
             $highlights[] = sprintf('%d subscription%s expire in the next 7 days.', $exp, $exp === 1 ? '' : 's');
         }

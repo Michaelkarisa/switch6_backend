@@ -21,7 +21,12 @@ class AdminMatchService
                 'id', 'league_id', 'home_club_id', 'away_club_id', 'referee_id',
                 'author_id', 'match_date', 'home_score', 'away_score',
                 'status', 'venue', 'home_formation', 'away_formation', 'created_at', 'deleted_at',
+                'flagged_at', 'flag_reason', 'is_league_fixture',
             ])
+            // Search by home or away team name.
+            ->when(trim((string) $request->query('search')), fn ($q, $s) => $q->where(fn ($w) =>
+                $w->whereHas('homeClub', fn ($c) => $c->where('name', 'like', "%{$s}%"))
+                  ->orWhereHas('awayClub', fn ($c) => $c->where('name', 'like', "%{$s}%"))))
             ->when($request->query('status'),    fn ($q, $v) => $q->where('status', $v))
             ->when($request->query('author_id'), fn ($q, $v) => $q->where('author_id', $v))
             ->when($request->query('referee_id'), fn ($q, $v) => $q->where('referee_id', $v))

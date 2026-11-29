@@ -37,8 +37,13 @@ class MatchRevenueService
                 continue;
             }
 
-            $broadcasterAmount = (int) round($gross * $sharePercent / 100);
-            $platformAmount = $gross - $broadcasterAmount;
+            $share = (int) round($gross * $sharePercent / 100);
+            $platformAmount = $gross - $share;
+
+            // A match flagged for misconduct earns its broadcaster nothing; what they would have got is kept as `withheld`.
+            $flagged = $match->flagged_at !== null;
+            $broadcasterAmount = $flagged ? 0 : $share;
+            $withheld = $flagged ? $share : 0;
 
             $results->push(MatchAdRevenue::updateOrCreate(
                 ['match_id' => $match->id, 'period' => $period],
@@ -47,6 +52,7 @@ class MatchRevenueService
                     'gross_amount'       => $gross,
                     'broadcaster_amount' => $broadcasterAmount,
                     'platform_amount'    => $platformAmount,
+                    'withheld_amount'    => $withheld,
                     'share_percent'      => $sharePercent,
                 ]
             ));
@@ -72,6 +78,7 @@ class MatchRevenueService
             'enabled'      => config('ads.revenue_sharing_enabled', true),
             'total_gross'  => $rows->sum('gross_amount'),
             'total_earned' => $rows->sum('broadcaster_amount'),
+            'total_withheld' => $rows->sum('withheld_amount'),   // not paid because the match was flagged
             'matches'      => $rows,
         ];
     }

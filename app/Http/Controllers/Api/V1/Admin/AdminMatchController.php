@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MatchModel;
 use App\Services\Admin\AdminMatchService;
 use App\Services\ApiResponseService as Api;
+use App\Services\MatchFlagService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -46,5 +47,23 @@ class AdminMatchController extends Controller
             $this->matches->reassignAuthor($match, $data['author_id'], $request),
             'Match author reassigned successfully'
         );
+    }
+
+    /** POST /v1/admin/matches/{match}/flag  { reason } — flag misconduct: the match earns its broadcaster no ad revenue. */
+    public function flag(Request $request, MatchModel $match, MatchFlagService $flags): JsonResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:1000']]);
+        $changed = $flags->flag($match, $request->user(), $data['reason'], $request);
+
+        return Api::success(['flagged' => count($changed)], 'Match flagged');
+    }
+
+    /** DELETE /v1/admin/matches/{match}/flag  { note } — clear the flag (e.g. after an appeal); revenue is restored. */
+    public function clearFlag(Request $request, MatchModel $match, MatchFlagService $flags): JsonResponse
+    {
+        $data = $request->validate(['note' => ['required', 'string', 'min:5', 'max:1000']]);
+        $changed = $flags->clear($match, $request->user(), $data['note'], $request);
+
+        return Api::success(['cleared' => count($changed)], 'Flag cleared');
     }
 }

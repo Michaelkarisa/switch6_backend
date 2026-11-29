@@ -153,6 +153,8 @@ Route::prefix('v1/admin')
                 Route::delete('{match}/force',    [AdminMatchController::class, 'forceDestroy']);
                 Route::patch ('{match}/reassign', [AdminMatchController::class, 'reassign']);
                 Route::patch ('{match}/transfer-ownership', [AdminOwnershipController::class, 'match']);
+                Route::post  ('{match}/flag',     [AdminMatchController::class, 'flag']);          // misconduct: no ad revenue for the broadcaster
+                Route::delete('{match}/flag',     [AdminMatchController::class, 'clearFlag']);
             });
 
             Route::prefix('clubs')->group(function () {

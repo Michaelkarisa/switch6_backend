@@ -13,6 +13,7 @@ class MatchAdRevenue extends BaseUuidModel
         'gross_amount',
         'broadcaster_amount',
         'platform_amount',
+        'withheld_amount',
         'share_percent',
         'currency',
     ];
@@ -21,6 +22,7 @@ class MatchAdRevenue extends BaseUuidModel
         'gross_amount'       => 'integer',
         'broadcaster_amount' => 'integer',
         'platform_amount'    => 'integer',
+        'withheld_amount'    => 'integer',
         'share_percent'      => 'float',
     ];
 

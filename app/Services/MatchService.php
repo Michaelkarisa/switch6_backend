@@ -214,7 +214,7 @@ class MatchService
             'id', 'league_id', 'home_club_id', 'away_club_id',
             'referee_id', 'author_id', 'match_date', 'home_score',
             'away_score', 'status', 'venue', 'home_formation', 'away_formation','slug',
-            'replay_url', 'is_league_fixture', 'league_match_id'
+            'replay_url', 'is_league_fixture', 'league_match_id', 'flagged_at'
         ];
     }
 
