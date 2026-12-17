@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\Advertisement;
 use App\Models\BroadcasterRank;
 use App\Models\Club;
@@ -34,68 +33,47 @@ class DashboardService
 
         $byStatus = $ads->groupBy('status')->map->count();
 
-        // One query for every ad's event totals.
-        $perAd = $adIds === [] ? collect() : AdEvent::whereIn('advertisement_id', $adIds)
-            ->selectRaw("advertisement_id,
-                SUM(CASE WHEN event_type = 'injected'  THEN 1 ELSE 0 END) AS impressions,
-                SUM(CASE WHEN event_type = 'played'    THEN 1 ELSE 0 END) AS plays,
-                SUM(CASE WHEN event_type = 'completed' THEN 1 ELSE 0 END) AS completed,
-                SUM(CASE WHEN event_type = 'played'    THEN COALESCE(play_time, 0) ELSE 0 END) AS play_secs,
-                COUNT(DISTINCT match_id) AS matches")
-            ->groupBy('advertisement_id')
-            ->get()
-            ->keyBy('advertisement_id');
-
-        $impressions = (int) $perAd->sum('impressions');
-        $plays       = (int) $perAd->sum('plays');
-        $completed   = (int) $perAd->sum('completed');
-        $playSecs    = (int) $perAd->sum('play_secs');
-
-        $matchesReached = $adIds === [] ? 0 : AdEvent::whereIn('advertisement_id', $adIds)
-            ->where('event_type', 'injected')->whereNotNull('match_id')->distinct()->count('match_id');
+        // Every ad play, from stream events. Ads are part of the stream, so each is simply played or not.
+        $plays   = app(AdPlayService::class)->plays($adIds);
+        $perAd   = $plays->groupBy('ad_id');
+        $playCount      = $plays->count();
+        $matchesReached = $plays->pluck('match_id')->filter()->unique()->count();
 
         // 14-day trend + week-over-week change
-        $from = Carbon::today()->subDays(13);
-        $rows = $adIds === [] ? collect() : AdEvent::whereIn('advertisement_id', $adIds)
-            ->where('created_at', '>=', $from)
-            ->selectRaw("DATE(created_at) AS d,
-                SUM(CASE WHEN event_type = 'injected' THEN 1 ELSE 0 END) AS impressions,
-                SUM(CASE WHEN event_type = 'played'   THEN 1 ELSE 0 END) AS plays")
-            ->groupBy('d')->get()->keyBy('d');
+        $from  = Carbon::today()->subDays(13);
+        $byDay = $plays->filter(fn ($p) => $p->occurred_at->gte($from))->groupBy(fn ($p) => $p->occurred_at->toDateString())->map->count();
 
         $trend = [];
         for ($i = 0; $i < 14; $i++) {
             $day = $from->copy()->addDays($i)->toDateString();
-            $trend[] = [
-                'date'        => $day,
-                'impressions' => (int) ($rows[$day]->impressions ?? 0),
-                'plays'       => (int) ($rows[$day]->plays ?? 0),
-            ];
+            $trend[] = ['date' => $day, 'plays' => (int) ($byDay[$day] ?? 0)];
         }
-        $last7 = array_sum(array_column(array_slice($trend, 7), 'impressions'));
-        $prev7 = array_sum(array_column(array_slice($trend, 0, 7), 'impressions'));
+        $last7 = array_sum(array_column(array_slice($trend, 7), 'plays'));
+        $prev7 = array_sum(array_column(array_slice($trend, 0, 7), 'plays'));
 
-        $byPeriod = $adIds === [] ? [] : AdEvent::whereIn('advertisement_id', $adIds)
-            ->where('event_type', 'injected')->whereNotNull('period')
-            ->selectRaw('period, COUNT(*) AS count')->groupBy('period')->orderByDesc('count')->get()
-            ->map(fn ($r) => ['period' => $r->period, 'count' => (int) $r->count])->values()->all();
+        $byPeriod = $plays->whereNotNull('period')->groupBy('period')->map->count()->sortDesc()
+            ->map(fn ($n, $period) => ['period' => $period, 'count' => (int) $n])->values()->all();
 
         // Best performers
         $topAds = $ads->map(function ($ad) use ($perAd) {
-            $s = $perAd[$ad->id] ?? null;
-            $impr = (int) ($s->impressions ?? 0);
-            $pl   = (int) ($s->plays ?? 0);
+            $mine = $perAd[$ad->id] ?? collect();
             return [
-                'id'                  => $ad->id,
-                'title'               => $ad->title,
-                'status'              => $ad->status,
-                'campaign_type'       => $ad->campaign_type,
-                'impressions'         => $impr,
-                'plays'               => $pl,
-                'completion_rate_pct' => $pl > 0 ? round(((int) ($s->completed ?? 0)) / $pl * 100, 1) : 0,
-                'matches'             => (int) ($s->matches ?? 0),
+                'id'            => $ad->id,
+                'title'         => $ad->title,
+                'status'        => $ad->status,
+                'campaign_type' => $ad->campaign_type,
+                'plays'         => $mine->count(),
+                'matches'       => $mine->pluck('match_id')->filter()->unique()->count(),
             ];
-        })->sortByDesc('impressions')->take(5)->values()->all();
+        })->sortByDesc('plays')->take(5)->values()->all();
+
+        // Is the money doing the work: reach, net spend and cost per viewer, overall and per campaign.
+        $value = app(CampaignValueService::class)->forAdvertiser($user->id);
+        $topAds = array_map(fn ($a) => $a + [
+            'reach'           => $value['per_ad']->{$a['id']}['reach'] ?? 0,
+            'spend'           => $value['per_ad']->{$a['id']}['spend'] ?? 0,
+            'cost_per_viewer' => $value['per_ad']->{$a['id']}['cost_per_viewer'] ?? null,
+        ], $topAds);
 
         // Bids
         $bids = MatchBid::where('user_id', $user->id)
@@ -142,15 +120,10 @@ class DashboardService
                 'ads_pending'   => (int) ($byStatus['pending'] ?? 0),
                 'ads_paused'    => (int) ($byStatus['paused'] ?? 0),
                 'ads_expired'   => (int) ($byStatus['expired'] ?? 0),
-                'impressions'   => $impressions,
-                'plays'         => $plays,
-                'completed'     => $completed,
-                'play_rate_pct'       => $impressions > 0 ? round($plays / $impressions * 100, 1) : 0,
-                'completion_rate_pct' => $plays > 0 ? round($completed / $plays * 100, 1) : 0,
-                'watch_time_secs'     => $playSecs,
+                'plays'         => $playCount,
                 'matches_reached'     => $matchesReached,
-                'impressions_7d'      => $last7,
-                'impressions_change_pct' => $prev7 > 0 ? round(($last7 - $prev7) / $prev7 * 100, 1) : ($last7 > 0 ? 100.0 : 0.0),
+                'plays_7d'            => $last7,
+                'plays_change_pct'    => $prev7 > 0 ? round(($last7 - $prev7) / $prev7 * 100, 1) : ($last7 > 0 ? 100.0 : 0.0),
                 'total_spent'    => $spent,
                 'pending_payments' => $pendingPays,
                 'currency'       => 'KES',
@@ -165,6 +138,7 @@ class DashboardService
                 'win_rate_pct'    => $decided > 0 ? round($wonCount / $decided * 100, 1) : 0,
                 'won_value'       => (int) ($bids['won']->total ?? 0),
             ],
+            'value'            => ['reach' => $value['reach'], 'spend' => $value['spend'], 'efficiency' => $value['efficiency']],
             'trend'            => $trend,
             'by_period'        => $byPeriod,
             'top_ads'          => $topAds,
@@ -287,9 +261,10 @@ class DashboardService
             JOIN (
                 SELECT match_id, platform, MAX(created_at) AS latest
                 FROM match_views
-                WHERE match_id IN ($in)
+                WHERE match_id IN ($in) AND metric = 'concurrent'
                 GROUP BY match_id, platform
             ) l ON l.match_id = mv.match_id AND l.platform <=> mv.platform AND l.latest = mv.created_at
+            WHERE mv.metric = 'concurrent'
             GROUP BY mv.match_id
         ", $matchIds);
 

@@ -50,7 +50,7 @@ class AudienceReport extends AbstractReport
 
         return $this->memo[$key] = $this->rows("SELECT v.match_id AS match_id, v.platform AS platform, MAX(v.view_count) AS peak, MIN(DATE(v.created_at)) AS d
             FROM match_views v JOIN matches m ON m.id = v.match_id
-            WHERE m.deleted_at IS NULL AND v.created_at BETWEEN ? AND ?{$scope}
+            WHERE m.deleted_at IS NULL AND v.metric = 'concurrent' AND v.created_at BETWEEN ? AND ?{$scope}
             GROUP BY v.match_id, v.platform", array_merge($p->range(), $sb));
     }
 
@@ -108,7 +108,7 @@ class AudienceReport extends AbstractReport
                 WHEN v.minute <= 60 THEN 4 WHEN v.minute <= 75 THEN 5 WHEN v.minute <= 90 THEN 6 ELSE 7 END AS band,
                 AVG(v.view_count) AS avg_views
             FROM match_views v JOIN matches m ON m.id = v.match_id
-            WHERE m.deleted_at IS NULL AND v.created_at BETWEEN ? AND ?{$scope}
+            WHERE m.deleted_at IS NULL AND v.metric = 'concurrent' AND v.created_at BETWEEN ? AND ?{$scope}
             GROUP BY CASE WHEN v.minute <= 15 THEN 1 WHEN v.minute <= 30 THEN 2 WHEN v.minute <= 45 THEN 3
                 WHEN v.minute <= 60 THEN 4 WHEN v.minute <= 75 THEN 5 WHEN v.minute <= 90 THEN 6 ELSE 7 END
             ORDER BY band", array_merge($p->range(), $sb));

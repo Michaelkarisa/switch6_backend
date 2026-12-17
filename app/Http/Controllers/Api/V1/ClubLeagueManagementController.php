@@ -26,7 +26,8 @@ class ClubLeagueManagementController extends Controller
     /** GET /v1/my-clubs/{club} — roster + performance */
     public function showClub(Request $request, Club $club): JsonResponse
     {
-        $this->svc->assertCanEditClub($club, $request->user());
+        // Viewing is open to every broadcaster; the response carries can_edit so the app hides what they may not do.
+        // Every write route still calls assertCanEditClub, so this does not widen who can change anything.
         return Api::success($this->svc->clubOverview($club), 'Club fetched successfully');
     }
 

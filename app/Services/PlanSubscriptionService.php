@@ -26,8 +26,38 @@ class PlanSubscriptionService
      * included free; each step up costs more. Video/stream quality on
      * the plan card checkboxes maps directly to this.
      */
-    /** Clubs play about one match a week, so a match's video-quality charge is a quarter of the monthly one. */
-    public const MATCHES_PER_MONTH = 4;
+    /** Average matches a club plays in a month (config/billing.php explains where the number comes from). */
+    public static function matchesPerMonth(): float
+    {
+        return max(1.0, (float) config('billing.matches_per_month', 5));
+    }
+
+    private static function nearest5(float $x): int
+    {
+        return (int) (round($x / 5) * 5);
+    }
+
+    /** What one match costs on a plan: its own per-match price if an admin set one, else the monthly price ÷ matches per month. null = not sold per match. */
+    public static function matchPriceFor(Plan $plan): ?int
+    {
+        if ($plan->match_price !== null) {
+            return (int) $plan->match_price;
+        }
+
+        return $plan->price > 0 ? self::nearest5($plan->price / self::matchesPerMonth()) : null;
+    }
+
+    /** The video-quality charge for ONE match: the monthly charge ÷ matches per month. */
+    public static function matchQualitySurcharge(int $quality): int
+    {
+        return self::nearest5((self::QUALITY_SURCHARGE[$quality] ?? 0) / self::matchesPerMonth());
+    }
+
+    /** @return array<int,int> quality => KES added to one match */
+    public static function matchQualityPrices(): array
+    {
+        return array_combine(array_keys(self::QUALITY_SURCHARGE), array_map(fn ($q) => self::matchQualitySurcharge($q), array_keys(self::QUALITY_SURCHARGE)));
+    }
 
     public const QUALITY_SURCHARGE = [
         480  => 0,
@@ -48,6 +78,11 @@ class PlanSubscriptionService
     {
         $plan = Plan::findOrFail($data['plan_id']);
         $quality = (int) ($data['quality'] ?? 480);
+
+        // A billing pilot can switch monthly plans off for a group. Free plans are not a purchase, so they stay open.
+        if ($plan->price > 0) {
+            app(FeatureRestrictionService::class)->assertAllowed('billing_monthly', $user, 'Monthly plans are not available for your account right now.');
+        }
 
         if (! array_key_exists($quality, self::QUALITY_SURCHARGE)) {
             throw ValidationException::withMessages([
@@ -113,7 +148,11 @@ class PlanSubscriptionService
         $match   = MatchModel::findOrFail($data['match_id']);
         $quality = (int) ($data['quality'] ?? 480);
 
-        if ($plan->match_price === null) {
+        // A billing pilot can switch pay-per-match off for a group.
+        app(FeatureRestrictionService::class)->assertAllowed('billing_per_match', $user, 'Pay per match is not available for your account right now.');
+
+        $matchPrice = self::matchPriceFor($plan);
+        if ($matchPrice === null) {
             throw ValidationException::withMessages(['plan_id' => ['This plan is only sold monthly.']]);
         }
         if (! array_key_exists($quality, self::QUALITY_SURCHARGE)) {
@@ -129,9 +168,9 @@ class PlanSubscriptionService
             throw ValidationException::withMessages(['match_id' => ['This match already has a pass.']]);
         }
 
-        return DB::transaction(function () use ($user, $plan, $match, $data, $quality) {
-            // Per match, the quality charge is the monthly charge divided by 4 (720p +25, 1080p +50, 1440p +75, 4K +100).
-            $amount = (int) $plan->match_price + (int) round(self::QUALITY_SURCHARGE[$quality] / self::MATCHES_PER_MONTH);
+        return DB::transaction(function () use ($user, $plan, $match, $data, $quality, $matchPrice) {
+            // Per match: the plan's per-match price plus the quality charge for one match.
+            $amount = $matchPrice + self::matchQualitySurcharge($quality);
 
             $paymentId = $this->payment->pay($user, [
                 'details'  => $data['details'] ?? [],

@@ -18,9 +18,32 @@ class AuthController extends Controller
     {
         $result = $this->auth->register($request->validated());
 
-        return Api::created($result['user'], 'Registration successful', [
+        return Api::created($result, 'Account created. Enter the code we emailed you to verify your address.');
+    }
+
+    /** POST /v1/auth/verify-email */
+    public function verifyEmail(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'code'  => ['required', 'digits:6'],
+        ]);
+
+        $result = $this->auth->verifyEmail($data['email'], $data['code']);
+
+        return Api::success($result['user'], 'Email verified', [
             'token' => $result['token'],
         ]);
+    }
+
+    /** POST /v1/auth/resend-verification */
+    public function resendVerification(Request $request): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'email']]);
+
+        $wait = $this->auth->resendVerification($data['email']);
+
+        return Api::success(['resend_in' => $wait], 'If that email is awaiting verification, a new code has been sent.');
     }
 
     /** POST /v1/auth/login */

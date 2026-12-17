@@ -2,98 +2,63 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
-use App\Models\Advertisement;
-use App\Models\AuditLog;
+use App\Models\MatchModel;
 
 /**
- * Per-advertisement analytics — used by the advertiser/broadcaster
- * analytics tab and by admin's per-ad analytics endpoint.
+ * Per-advertisement analytics, built from stream events (see AdPlayService).
+ * Ads are part of the video stream, so an ad is played or it is not: there are no impressions, completion rates or
+ * watch times. What matters is how often it played, in which match periods, and who was watching on each platform.
  */
 class AdvertisementAnalyticsService
 {
-    /**
-     * Full analytics summary for a single advertisement.
-     * Replaces the old 3-field stub with a rich data set.
-     */
+    public function __construct(private AdPlayService $adPlays, private CampaignValueService $value)
+    {
+    }
+
     public function summary(string $adId): array
     {
-        $events = AdEvent::where('advertisement_id', $adId)->get();
+        $plays = $this->adPlays->plays([$adId]);
 
-        $impressions = $events->where('event_type', 'injected')->count();
-        $plays       = $events->where('event_type', 'played')->count();
-        $completed   = $events->where('event_type', 'completed')->count();
+        $byPeriod = $plays->whereNotNull('period')->groupBy('period')->map->count()->sortDesc()->toArray();
 
-        // Play-through rate & completion rate
-        $playRate       = $impressions > 0 ? round($plays / $impressions * 100, 1) : 0;
-        $completionRate = $plays > 0       ? round($completed / $plays * 100, 1)   : 0;
+        $perDay = $plays->groupBy(fn ($p) => $p->occurred_at->toDateString())
+            ->map(fn ($g, $date) => ['date' => $date, 'count' => $g->count()])->sortKeys()->values()->all();
 
-        // Watch-time
-        $totalPlayTimeSecs = $events->where('event_type', 'played')->sum('play_time') ?? 0;
-        $avgPlayTimeSecs   = $plays > 0 ? round($totalPlayTimeSecs / $plays, 1) : 0;
+        $byMatch = $plays->whereNotNull('match_id')->groupBy('match_id')->map->count()->sortDesc()->take(10)->toArray();
 
-        // Viewer reach
-        $avgViewers  = round($events->avg('viewer_count') ?? 0);
-        $peakViewers = $events->max('viewer_count') ?? 0;
+        $matchLabels = MatchModel::with(['homeClub', 'awayClub'])->whereIn('id', array_keys($byMatch))->get()
+            ->mapWithKeys(fn ($m) => [$m->id => ($m->homeClub?->name ?? 'Home') . ' vs ' . ($m->awayClub?->name ?? 'Away')]);
 
-        // By period slot  (e.g. 'Half Time', 'Before 1ST')
-        $byPeriod = $events->whereNotNull('period')
-            ->groupBy('period')
-            ->map(fn ($group) => $group->count())
-            ->toArray();
-        arsort($byPeriod);
+        // Audience on each platform while the ad was playing (per platform, never added together).
+        $audience = [];
+        foreach ($plays as $p) {
+            foreach ($p->audience as $platform => $viewers) {
+                $audience[$platform][] = $viewers;
+            }
+        }
+        $audienceByPlatform = [];
+        foreach ($audience as $platform => $values) {
+            $audienceByPlatform[$platform] = [
+                'plays'           => count($values),
+                'avg_concurrent'  => (int) round(array_sum($values) / count($values)),
+                'peak_concurrent' => (int) max($values),
+            ];
+        }
 
-        // By platform  (youtube | facebook | rtmp_custom | …)
-        $byPlatform = $events->whereNotNull('platform')
-            ->groupBy('platform')
-            ->map(fn ($group) => $group->count())
-            ->toArray();
-        arsort($byPlatform);
-
-        // Events per day (last 30 days of this ad's impressions)
-        $perDay = AdEvent::where('advertisement_id', $adId)
-            ->where('event_type', 'injected')
-            ->selectRaw('DATE(created_at) as date, COUNT(*) as count')
-            ->groupBy('date')
-            ->orderBy('date')
-            ->get()
-            ->map(fn ($r) => ['date' => $r->date, 'count' => $r->count])
-            ->values()
-            ->toArray();
-
-        // Events per match (which matches ran this ad most?)
-        $byMatch = AdEvent::where('advertisement_id', $adId)
-            ->whereNotNull('match_id')
-            ->selectRaw('match_id, COUNT(*) as events')
-            ->groupBy('match_id')
-            ->orderByDesc('events')
-            ->limit(10)
-            ->pluck('events', 'match_id')
-            ->toArray();
+        $value = $this->value->forAd($adId);
 
         return [
-            // Core funnel
-            'impressions'         => $impressions,
-            'plays'               => $plays,
-            'completed'           => $completed,
-
-            // Rates
-            'play_rate_pct'       => $playRate,
-            'completion_rate_pct' => $completionRate,
-
-            // Watch-time
-            'total_play_time'     => $totalPlayTimeSecs,
-            'avg_play_time'       => $avgPlayTimeSecs,
-
-            // Audience
-            'avg_viewers'         => $avgViewers,
-            'peak_viewers'        => $peakViewers,
-
-            // Breakdowns
-            'by_period'           => $byPeriod,
-            'by_platform'         => $byPlatform,
-            'impressions_per_day' => $perDay,
-            'by_match'            => $byMatch,
+            'plays'                  => $plays->count(),
+            'matches'                => $plays->pluck('match_id')->filter()->unique()->count(),
+            'by_period'              => $byPeriod,
+            'plays_per_day'          => $perDay,
+            'by_match'               => $byMatch,
+            'match_labels'           => (object) $matchLabels->all(),
+            'audience_by_platform'   => (object) $audienceByPlatform,
+            'plays_without_audience' => $value['reach']['plays_without_audience'],
+            'reach'                  => $value['reach'],
+            'spend'                  => $value['spend'],
+            'efficiency'             => $value['efficiency'],
         ];
     }
 }

@@ -62,7 +62,7 @@ class NotificationSeeder extends Seeder
         $out[] = ['Subscription renewal', 'Your plan renews in 5 days.', 'info', null];
         $out[] = ['Lineup shared with you', 'Another broadcaster shared a lineup. Import it from Shared lineups.', 'info', null];
         $out[] = ['Free ads this month', 'You have free self ads left this month.', 'info', null];
-        $out[] = ['Welcome to Switch6', 'Create a match to get started.', 'info', null];
+        $out[] = ['Welcome to DimbaCast', 'Create a match to get started.', 'info', null];
 
         return array_map(fn ($n) => $n + [3 => null], $out);
     }
@@ -76,7 +76,7 @@ class NotificationSeeder extends Seeder
             ['Bid won', 'You won a slot on an upcoming match.', 'success'],
             ['Outbid', 'Another advertiser outbid you on a slot.', 'alert'],
             ['Bid lost', 'Your bid didn’t win the slot and has been refunded.', 'info'],
-            ['Welcome to Switch6', 'Create your first campaign to reach match audiences.', 'info'],
+            ['Welcome to DimbaCast', 'Create your first campaign to reach match audiences.', 'info'],
         ]);
     }
 }

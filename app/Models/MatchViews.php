@@ -20,6 +20,9 @@ class MatchViews extends BaseAppendOnlyModel
     protected $fillable = [
         'match_id',
         'platform',
+        'metric',
+        'source_id',
+        'minute',
         'view_count',
         'created_at',
     ];

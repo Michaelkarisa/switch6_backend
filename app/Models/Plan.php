@@ -36,6 +36,19 @@ class Plan extends BaseUuidModel
         'most_popular'       => 'boolean',
     ];
 
+    /** Sent with every plan so the app shows exactly what the server will charge. */
+    protected $appends = ['effective_match_price', 'match_quality_prices'];
+
+    public function getEffectiveMatchPriceAttribute(): ?int
+    {
+        return \App\Services\PlanSubscriptionService::matchPriceFor($this);
+    }
+
+    public function getMatchQualityPricesAttribute(): array
+    {
+        return \App\Services\PlanSubscriptionService::matchQualityPrices();
+    }
+
     public function subscriptions()
     {
         return $this->hasMany(UserPlanSubscription::class);

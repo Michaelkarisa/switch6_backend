@@ -2,7 +2,8 @@
 
 namespace App\Models;
 
-class PaymentVerification extends BaseUuidModel
+/** Never soft-deleted: a restriction is lifted (recorded), a verification is a permanent record. */
+class PaymentVerification extends BaseAppendOnlyModel
 {
     protected $table = 'payment_verifications';
 

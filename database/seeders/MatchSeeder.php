@@ -41,6 +41,17 @@ class MatchSeeder extends Seeder
             return $list->take($count);
         };
 
+        // Public HLS test streams (https, .m3u8), so every completed match has a recording that plays on the replay page.
+        $replayUrls = [
+            'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+            'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8',
+            'https://test-streams.mux.dev/test_001/stream.m3u8',
+            'https://storage.googleapis.com/shaka-demo-assets/angel-one-hls/hls.m3u8',
+            'https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8',
+            'https://test-streams.mux.dev/pts_shift/master.m3u8',
+        ];
+        $completedCount = 0;
+
         $makeLineups = function ($matchId, $clubId, $players, $formation, $authorId) {
 
             $xiPositions = match ($formation) {
@@ -52,7 +63,7 @@ class MatchSeeder extends Seeder
             $lineups = [];
 
             $xi = $players->take(11);
-            $subs = $players->skip(11)->take(4); // max 5 subs
+            $subs = $players->skip(11)->take(8); // up to 8 subs
             
             foreach ($xi as $i => $p) {
                 $lineups[] = [
@@ -126,6 +137,8 @@ class MatchSeeder extends Seeder
             $this->command->info("AwayTeam. Name: {$ca->name}");
            
             $authorId = $this->broadcasterId();   // a different broadcaster may own each match
+            $isCompleted = $fixture['status'] === 'completed';
+            $matchDate   = $fixture['status'] === 'scheduled' ? now()->addDays(rand(1, 14)) : now()->subDays(rand(1, 30));
             DB::table('matches')->insert([
                 'id'             => $matchId,
                 'league_id'      => $leagues->random(),
@@ -134,16 +147,20 @@ class MatchSeeder extends Seeder
                 'away_club_id'   => $awayId,
                 'referee_id'     => $refList[array_rand($refList)],
                 'author_id'      => $authorId,
-                'match_date'     => $fixture['status'] === 'scheduled' ? now()->addDays(rand(1, 14)) : now()->subDays(rand(1, 30)),
+                'match_date'     => $matchDate,
                 'home_score'     => $fixture['score'][0],
                 'away_score'     => $fixture['score'][1],
                 'status'         => $fixture['status'],
                 'venue'          => $fixture['venue'],
+                // Only completed matches have a recording; the media server posts this in production.
+                'replay_url'       => $isCompleted ? $replayUrls[$completedCount % count($replayUrls)] : null,
+                'replay_posted_at' => $isCompleted ? $matchDate->copy()->addHours(3) : null,
                 'home_formation' => '4-3-3',
                 'away_formation' => '4-4-2',
                 'created_at'     => now(),
                 'updated_at'     => now(),
             ]);
+            if ($isCompleted) { $completedCount++; }
             DB::table('match_views')->insert([
                  'id'                   => (string) Str::uuid(),
                  'match_id'             => $matchId,
@@ -163,13 +180,13 @@ class MatchSeeder extends Seeder
             // HOME LINEUP
             $allLineups = array_merge(
                 $allLineups,
-                $makeLineups($matchId, $homeId, $pickPlayers($homePlayers, 16), '4-3-3', $authorId)
+                $makeLineups($matchId, $homeId, $pickPlayers($homePlayers, 19), '4-3-3', $authorId)
             );
 
             // AWAY LINEUP
             $allLineups = array_merge(
                 $allLineups,
-                $makeLineups($matchId, $awayId, $pickPlayers($awayPlayers, 16), '4-4-2', $authorId)
+                $makeLineups($matchId, $awayId, $pickPlayers($awayPlayers, 19), '4-4-2', $authorId)
             );
         }
 

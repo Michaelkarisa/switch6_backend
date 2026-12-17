@@ -21,7 +21,9 @@ class MatchViewsService
      */
     public function totalForMatch(string $match_id): int
     {
+        // Only live (concurrent) samples are summed; 'total' rows are a different metric and kept apart.
         $latestPerPlatform = MatchViews::where('match_id', $match_id)
+            ->where('metric', 'concurrent')
             ->select('platform', DB::raw('MAX(created_at) as latest'))
             ->groupBy('platform')
             ->get();
@@ -30,6 +32,7 @@ class MatchViewsService
 
         foreach ($latestPerPlatform as $row) {
             $count = MatchViews::where('match_id', $match_id)
+                ->where('metric', 'concurrent')
                 ->where('platform', $row->platform)
                 ->where('created_at', $row->latest)
                 ->value('view_count');
@@ -66,6 +69,7 @@ class MatchViewsService
         return MatchViews::create([
             'match_id'   => $data['stream_key'],
             'platform'   => $data['platform'],
+            'minute'     => app(MatchMinuteResolver::class)->forMatch($data['stream_key']),
             'view_count' => $data['view_count'],
             'created_at' => now(),
         ]);

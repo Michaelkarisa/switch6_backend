@@ -244,7 +244,8 @@ class ClubLeagueManagementService
             'club'               => $club->only(['id', 'name', 'display_name', 'city', 'stadium', 'founded_year', 'jersey_color', 'gk_jersey_color', 'logo_url', 'edit_policy'])
                                     + ['is_owner' => $club->is_owner, 'can_edit' => $club->can_edit],
             'players'            => $club->players->values(),
-            'managers'           => $club->managers->values(),
+            // People who can only view the club do not get managers' phone numbers (data minimisation).
+            'managers'           => $club->managers->map(fn ($m) => $club->can_edit ? $m : $m->makeHidden(['phone']))->values(),
             'players_count'      => $club->players->count(),
             'managers_count'     => $club->managers->count(),
             'matches_total'      => $matches->count(),

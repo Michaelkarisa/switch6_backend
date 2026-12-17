@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Base model for append-only / event records that should never be soft-deleted.
- * (AuditLog, Login, AdEvent, Scorer, Lineup, MatchView, Comment, etc.)
+ * (AuditLog, Login, Scorer, Lineup, MatchView, Comment, etc.)
  */
 abstract class BaseAppendOnlyModel extends Model
 {

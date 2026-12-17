@@ -2,7 +2,6 @@
 
 namespace App\Services\Admin;
 
-use App\Models\AdEvent;
 use App\Models\Payment;
 use App\Models\Advertisement;
 use App\Models\User;
@@ -27,13 +26,18 @@ class AdminAdvertisementService
     {
         $showDeleted = filter_var($request->query('deleted'), FILTER_VALIDATE_BOOLEAN);
 
-        return Advertisement::query()
+        $page = Advertisement::query()
             ->when($showDeleted, fn ($q) => $q->onlyTrashed())
             ->when($request->query('status'),    fn ($q, $v) => $q->where('status', $v))
             ->when($request->query('file_type'), fn ($q, $v) => $q->where('file_type', $v))
-            ->withCount('events')
             ->latest()
             ->paginate((int) $request->query('per_page', 20));
+
+        // Times each ad on this page has played, from stream events.
+        $plays = app(\App\Services\AdPlayService::class)->plays($page->getCollection()->pluck('id'))->groupBy('ad_id')->map->count();
+        $page->getCollection()->each(fn ($ad) => $ad->setAttribute('plays_count', (int) ($plays[$ad->id] ?? 0)));
+
+        return $page;
     }
 
     public function update(Advertisement $ad, array $data, ?Request $request = null): Advertisement
@@ -86,18 +90,17 @@ class AdminAdvertisementService
 
     public function analytics(Advertisement $ad): array
     {
-        $events = AdEvent::where('advertisement_id', $ad->id)->get();
+        $svc   = app(\App\Services\AdPlayService::class);
+        $plays = $svc->plays([$ad->id]);
 
         return [
-            'advertisement_id' => $ad->id,
-            'title'            => $ad->title,
-            'impressions'      => $events->where('event_type', 'injected')->count(),
-            'plays'            => $events->where('event_type', 'played')->count(),
-            'completions'      => $events->where('event_type', 'completed')->count(),
-            'total_play_time'  => $events->sum('play_time'),
-            'avg_viewers'      => round($events->avg('viewer_count') ?? 0),
-            'by_period'        => $events->groupBy('period')->map->count(),
-            'by_platform'      => $events->groupBy('platform')->map->count(),
+            'advertisement_id'     => $ad->id,
+            'title'                => $ad->title,
+            'plays'                => $plays->count(),
+            'matches'              => $plays->pluck('match_id')->filter()->unique()->count(),
+            'by_period'            => $plays->whereNotNull('period')->groupBy('period')->map->count(),
+            // Audience while the ad played, kept per platform (never added together).
+            'audience_by_platform' => (object) $svc->audienceByPlatform($plays),
         ];
     }
 

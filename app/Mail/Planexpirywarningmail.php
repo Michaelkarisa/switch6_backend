@@ -21,7 +21,7 @@ class PlanExpiryWarningMail extends Mailable implements ShouldQueue
     {
         return new Envelope(
             to:     [ $this->subscription->user->email],
-            subject: 'Your Switch6 plan expires in ' . $this->subscription->daysUntilExpiry() . ' days',
+            subject: 'Your DimbaCast plan expires in ' . $this->subscription->daysUntilExpiry() . ' days',
         );
     }
 

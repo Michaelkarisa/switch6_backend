@@ -25,21 +25,19 @@ class AdvertisementService
      */
     public function listForUser(User $user)
     {
-        $query = Advertisement::withCount([
-                'events',
-                'events as impressions_count'   => fn ($q) => $q->where('event_type', 'injected'),
-                'events as matches_served_count' => fn ($q) => $q->where('event_type', 'injected')
-                    ->select(\Illuminate\Support\Facades\DB::raw('COUNT(DISTINCT match_id)')),
-            ])
-            ->with('payment:id,status')
+        $query = Advertisement::with('payment:id,status')
             ->latest();
+        $ads = $query->get();
 
-        // Admins see everything — filter by creator for other roles
-        if (! $user->isAnyAdmin()) {
-            $query->where('user_id', $user->id);
-        }
+        // How often each ad has played and in how many matches, from stream events (ads are part of the stream).
+        $plays = app(AdPlayService::class)->plays($ads->pluck('id'))->groupBy('ad_id');
+        $ads->each(function ($ad) use ($plays) {
+            $mine = $plays[$ad->id] ?? collect();
+            $ad->setAttribute('plays_count', $mine->count());
+            $ad->setAttribute('matches_served_count', $mine->pluck('match_id')->filter()->unique()->count());
+        });
 
-        return $query->get();
+        return $ads;
     }
 
     /**
@@ -134,6 +132,11 @@ class AdvertisementService
         }
         if ($isBanner) {
             $this->assertBannerDetails($bannerType, (array) ($data['banner_details'] ?? []));
+        }
+
+        // An admin can switch off broadcasters' own sponsor ads (to stop misuse): for all, for one, or by criteria.
+        if (! $isDonation) {
+            app(FeatureRestrictionService::class)->assertAllowed('self_ads', $user);
         }
 
         if (! $isDonation && ! $user->planAllows('ads_enabled')) {

@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Api\V1\AdEventController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\AdvertisementAnalyticsController;
 use App\Http\Controllers\Api\V1\AdvertisementController;
@@ -10,6 +9,7 @@ use App\Http\Controllers\Api\V1\ClubController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\ClubLeagueManagementController;
 use App\Http\Controllers\Api\V1\DownloadController;
+use App\Http\Controllers\Api\V1\FacebookConnectionController;
 use App\Http\Controllers\Api\V1\GoalController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\AdvertiserBidsController;
@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\LeagueFixtureController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PaymentCallbackController;
 use App\Http\Controllers\Api\V1\PlanController;
+use App\Http\Controllers\Api\V1\PrivacyController;
 use App\Http\Controllers\Api\V1\PlayerController;
 use App\Http\Controllers\Api\V1\RefereeController;
 use App\Http\Controllers\Api\V1\ReportController;
@@ -45,6 +46,8 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1/auth')->middleware(['rate.limit:10,1'])->group(function () {
     Route::post('register', [AuthController::class, 'register']);
     Route::post('login',    [AuthController::class, 'login']);
+    Route::post('verify-email',        [AuthController::class, 'verifyEmail']);
+    Route::post('resend-verification', [AuthController::class, 'resendVerification']);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -93,13 +96,37 @@ Route::post('v1/payments/mpesa/verification/timeout', [PaymentCallbackController
 Route::prefix('v1/user')->middleware(['auth:sanctum', 'active.user', 'rate.limit:240,1'])->group(function () {
     Route::get('notifications', [UserNotificationController::class, 'index']);
     Route::get('settings',      [UserAccountController::class, 'showSettings']);
+    Route::get('privacy',       [PrivacyController::class, 'show']);
+});
+
+// Public: versioned Terms and Privacy Policy.
+Route::prefix('v1/legal')->middleware(['rate.limit:60,1'])->group(function () {
+    Route::get('{type}',     [\App\Http\Controllers\Api\V1\LegalDocumentController::class, 'show'])->whereIn('type', ['terms', 'privacy']);
+    Route::get('{type}/pdf', [\App\Http\Controllers\Api\V1\LegalDocumentController::class, 'pdf'])->whereIn('type', ['terms', 'privacy']);
+});
+
+// Public: how DimbaCast handles data (Kenya DPA 2019 transparency).
+Route::prefix('v1/privacy')->middleware(['rate.limit:60,1'])->group(function () {
+    Route::get('data-handling', [PrivacyController::class, 'dataHandling']);
 });
 Route::prefix('v1/user')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1'])->group(function () {
     Route::put('settings', [UserAccountController::class, 'updateSettings']);
     Route::put('profile',  [UserAccountController::class, 'updateProfile']);
+    Route::put('consents', [PrivacyController::class, 'updateConsent']);
+});
+
+// Sensitive: copies of personal data and account deletion are tightly rate limited.
+Route::prefix('v1/user')->middleware(['auth:sanctum', 'active.user', 'rate.limit:5,10'])->group(function () {
+    Route::get ('data-export',            [PrivacyController::class, 'export']);
+    Route::post('account/delete/request', [PrivacyController::class, 'requestDeletion']);
+    Route::post('account/delete/confirm', [PrivacyController::class, 'confirmDeletion']);
 });
 
 Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1'])->group(function () {
+    // Facebook Page connection (for polling live viewer counts)
+    Route::get   ('facebook/pages',        [FacebookConnectionController::class, 'index']);
+    Route::get   ('facebook/connect',      [FacebookConnectionController::class, 'connect']);
+    Route::delete('facebook/pages/{id}',   [FacebookConnectionController::class, 'destroy']);
     // Auth management
     Route::post('auth/logout',           [AuthController::class, 'logout']);
     Route::post('auth/change-password',  [AuthController::class, 'changePassword']);
@@ -112,6 +139,7 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:60,1
     Route::delete('notifications/{notification}',    [NotificationController::class, 'destroy']);
     // Plans & subscriptions
     Route::post('plans/{plan}/subscribe', [PlanController::class, 'subscribe'])->middleware('idempotency:300');
+    Route::get ('billing/options',        [PlanController::class, 'billingOptions']);
     Route::post('match-passes',           [PlanController::class, 'buyMatchPass'])->middleware('idempotency:300');
     Route::get ('match-passes',           [PlanController::class, 'matchPasses']);
     Route::delete('subscriptions/{subscription}', [PlanController::class, 'cancel']);
@@ -170,7 +198,6 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     // Match views
     Route::post('match-views',          [MatchViewsController::class, 'store']);
     // Ad stream injection
-    Route::post('ad-events',            [AdEventController::class, 'store']);
     Route::get('matches/{match}/ad-stream', [AdvertisementStreamController::class, 'forMatch']);
     // Share lineup
     Route::post  ('share-lineups',                    [ShareLineupController::class, 'store']);
@@ -186,6 +213,7 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'active.user', 'rate.limit:30,1
     // Broadcaster revenue tab
     Route::get('revenue',                       [RevenueController::class, 'index']);
     Route::get('revenue/matches/{match}',       [RevenueController::class, 'forMatch']);
+    Route::get('revenue/{kind}/{id}/invoice',   [\App\Http\Controllers\Api\V1\PayoutController::class, 'invoice'])->whereIn('kind', ['match', 'league']);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -263,4 +291,9 @@ Route::get('/broadcaster-rank/{broadcasterId}/highest-views', [BroadcasterRankCo
 Route::post('/broadcaster-rank/{broadcasterId}/award',        [BroadcasterRankController::class, 'award']);
 Route::put('/broadcaster-rank/{broadcasterId}',               [BroadcasterRankController::class, 'update']);
 Route::delete('/broadcaster-rank/{broadcasterId}',            [BroadcasterRankController::class, 'destroy']);
+});
+
+// Facebook redirects the browser here after login; identity comes from the signed `state`.
+Route::prefix('v1')->middleware(['rate.limit:30,1'])->group(function () {
+    Route::get('facebook/callback', [FacebookConnectionController::class, 'callback']);
 });

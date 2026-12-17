@@ -18,8 +18,9 @@ use Illuminate\Validation\ValidationException;
  *  • Vetted advertisers only: a finance admin must approve the advertiser as a league sponsor first.
  *  • One auction per (league, period); the first bid must be at least `ads.league_min_bid` (KES 50,000).
  *  • Each bid after that must beat the current highest paid bid.
- *  • The window closes `ads.league_bidding_window_hours` after the first bid; the top
- *    `ads.league_slots_per_period` paid bids win slot ranks 1..N.
+ *  • Bidding stays open until the league starts (its start date); then the top
+ *    `ads.league_slots_per_period` paid bids win slot ranks 1..N. A league with no start date set falls back to
+ *    `ads.league_bidding_window_hours` after the first bid, so its auction can still be resolved.
  *  • At serve time AdTargetingService::getads() plays league sponsors first, then match bidders,
  *    then general campaigns.
  */
@@ -56,8 +57,15 @@ class LeagueBidService
         return max($this->pricing->leagueBasePrice(), $this->currentHighestBid($leagueId, $period) + 1);
     }
 
+    /** When bidding closes: the moment the league starts (the beginning of its start date). */
     public function biddingDeadline(string $leagueId, string $period): ?Carbon
     {
+        $start = League::whereKey($leagueId)->value('start_date');
+        if ($start) {
+            return Carbon::parse($start)->startOfDay();
+        }
+
+        // No start date on the league: close a set time after the first bid instead of never.
         $first = LeagueBid::forPeriod($leagueId, $period)->min('created_at');
 
         return $first ? Carbon::parse($first)->addHours((int) config('ads.league_bidding_window_hours', 72)) : null;

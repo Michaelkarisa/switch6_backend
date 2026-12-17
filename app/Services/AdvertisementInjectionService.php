@@ -6,7 +6,7 @@ use App\Models\Advertisement;
 
 /**
  * Handles the mechanics of pushing an ad into a live stream and logging
- * that it happened. Ad *selection* logic lives in AdTargetingService (this
+ * that it happened (via a stream event). Ad *selection* logic lives in AdTargetingService (this
  * used to duplicate that logic — now delegates to it) so there's a single
  * place that decides which ad wins a slot.
  */
@@ -22,12 +22,8 @@ class AdvertisementInjectionService
 
     public function inject($ad, $match, $streamId)
     {
-        app(AdEventService::class)->log([
-            'advertisement_id' => $ad->id,
-            'match_id'         => $match,
-            'event_type'       => 'injected',
-            'stream_id'        => $streamId,
-        ]);
+        // Nothing is logged here: the broadcast app logs the play as a stream event (type 'ad') when it airs,
+        // and that event carries the audience at the time. See AdPlayService.
 
         return [
             'file_type' => $ad->file_type,

@@ -84,6 +84,15 @@ class AdFormatService
             ]);
         }
 
+        // Video: any size inside the 720p to 1080p (1088p) range is accepted, whatever its exact ratio.
+        if ($format === 'video') {
+            if ($width < $rule['min_width'] || $width > $rule['max_width']) {
+                throw ValidationException::withMessages(['file' => ["Video ads must be {$rule['min_width']} to {$rule['max_width']}px wide (this one is {$width}px)."]]);
+            }
+
+            return;
+        }
+
         $ratio = $width / max(1, $height);
         $drift = abs($ratio - $rule['ratio']) / $rule['ratio'];
 

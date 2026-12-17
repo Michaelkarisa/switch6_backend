@@ -84,7 +84,7 @@ return [
     | `tolerance` is the allowed relative drift from the ideal aspect ratio.
     */
     'formats' => [
-        'video'  => ['min_height' => 720, 'max_height' => 1080, 'ratio' => 16 / 9, 'tolerance' => 0.06, 'ideal' => '1280x720 up to 1920x1080', 'label' => 'Video'],
+        'video'  => ['min_height' => 720, 'max_height' => 1088, 'min_width' => 1280, 'max_width' => 1920, 'ratio' => 16 / 9, 'tolerance' => 0.06, 'ideal' => '1280x720 up to 1920x1080', 'label' => 'Video'],
         'image'  => ['min_height' => 720, 'ratio' => 427 / 720, 'tolerance' => 0.06, 'ideal' => '427x720 (min), 640x1080 for 1080p', 'label' => 'Side image'],
         'banner' => ['min_height' => 300, 'ratio' => 4 / 3,    'tolerance' => 0.05, 'ideal' => '800x600', 'label' => 'Banner'],
     ],
@@ -144,6 +144,9 @@ return [
     // spec this should only be enabled once the platform is actually
     // profitable from advertising overall — that's a finance-level call an
     // admin makes, not something computed automatically here.
+    'league_platform_percent' => (float) env('AD_LEAGUE_PLATFORM_PERCENT', 10),
+    'payout_days' => (int) env('AD_PAYOUT_DAYS', 3),
+
     'revenue_sharing_enabled' => (bool) env('AD_REVENUE_SHARING_ENABLED', true),
 
 ];

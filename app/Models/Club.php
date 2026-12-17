@@ -90,11 +90,24 @@ class Club extends BaseUuidModel
         if ($user->hasAdminScope('content')) {
             return true;
         }
-        if ($this->author_id === null || $this->author_id === $user->id) {
+        // This check must never run on a club loaded without its owner or policy (a partial select): a missing
+        // author_id would read as "no owner" and let anyone edit. Read them from the database instead; if the club
+        // cannot be found, say no.
+        $authorId = $this->author_id;
+        $policy   = $this->edit_policy;
+        if (! array_key_exists('author_id', $this->attributes) || ! array_key_exists('edit_policy', $this->attributes)) {
+            $row = static::query()->select(['id', 'author_id', 'edit_policy'])->find($this->getKey());
+            if (! $row) {
+                return false;
+            }
+            [$authorId, $policy] = [$row->author_id, $row->edit_policy];
+        }
+
+        if ($authorId === null || $authorId === $user->id) {
             return true;
         }
 
-        return match ($this->edit_policy ?? 'owner') {
+        return match ($policy ?? 'owner') {
             'any'      => $user->hasRole('broadcaster'),
             'selected' => $this->editors()->where('users.id', $user->id)->exists(),
             default    => false,

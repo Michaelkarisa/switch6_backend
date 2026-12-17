@@ -52,11 +52,10 @@ class DatabaseSeeder extends Seeder
             AdvertisementSeeder::class,
             MatchBidSeeder::class,
             LeagueBidSeeder::class,
-            AdEventSeeder::class,
-            MatchAdRevenueSeeder::class,
 
-            // Live-stream and engagement data
+            // Live-stream data: sessions, goals/cards and ad plays (ads are stream events), audience samples
             StreamSeeder::class,
+            MatchAdRevenueSeeder::class,
             BroadcasterRankSeeder::class,
             ShareLineupSeeder::class,
             NotificationSeeder::class,

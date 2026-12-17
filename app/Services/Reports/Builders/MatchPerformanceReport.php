@@ -72,8 +72,8 @@ class MatchPerformanceReport extends AbstractReport
 
         $viewers = $this->peakViewers(array_column($rows, 'id'));
 
-        $ads = $this->one("SELECT COUNT(*) AS n FROM ad_events e JOIN matches m ON m.id = e.match_id
-            WHERE e.event_type = 'played' AND {$where}", $b);
+        // Ad plays in these matches, from stream events (ads are part of the stream: played or not).
+        $ads = ['n' => app(\App\Services\AdPlayService::class)->plays(null, array_column($rows, 'id'))->count()];
         $rev = $this->one("SELECT COALESCE(SUM(r.gross_amount),0) AS gross, COALESCE(SUM(r.broadcaster_amount),0) AS bc
             FROM match_ad_revenues r JOIN matches m ON m.id = r.match_id WHERE r.deleted_at IS NULL AND {$where}", $b);
 

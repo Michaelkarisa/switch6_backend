@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminClubController;
 use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\AdminLeagueController;
 use App\Http\Controllers\Api\V1\Admin\AdminMatchController;
+use App\Http\Controllers\Api\V1\Admin\AdminFeatureRestrictionController;
 use App\Http\Controllers\Api\V1\Admin\AdminOwnershipController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlanController;
@@ -34,6 +35,12 @@ Route::prefix('v1/admin')
 
         // ── Dashboard (any admin) ──────────────────────────────────────────
         Route::get('dashboard', [AdminAnalyticsController::class, 'dashboard']);
+
+        Route::middleware('admin:finance')->group(function () {
+            Route::get ('payouts', [\App\Http\Controllers\Api\V1\PayoutController::class, 'index']);
+            Route::post('payouts/{kind}/{id}', [\App\Http\Controllers\Api\V1\PayoutController::class, 'advance'])->whereIn('kind', ['match', 'league']);
+        });
+        Route::post('legal-documents', [\App\Http\Controllers\Api\V1\LegalDocumentController::class, 'store'])->middleware('admin:super');
 
         // ── Analytics ──────────────────────────────────────────────────────
         Route::prefix('analytics')->group(function () {
@@ -89,6 +96,15 @@ Route::prefix('v1/admin')
             // Finance overview + bids list (frontend: /admin/finance/dashboard, /admin/bids)
             Route::get('finance/dashboard', [AdminDashboardController::class, 'finance']);
             Route::get('bids',              [AdminDashboardController::class, 'bids']);
+
+            // Switch platform features off to stop misuse (all broadcasters, one, or by criteria such as streaming to YouTube/Facebook)
+            Route::prefix('restrictions')->group(function () {
+                Route::get ('options',              [AdminFeatureRestrictionController::class, 'options']);
+                Route::get ('',                     [AdminFeatureRestrictionController::class, 'index']);
+                Route::post('preview',              [AdminFeatureRestrictionController::class, 'preview']);
+                Route::post('',                     [AdminFeatureRestrictionController::class, 'store']);
+                Route::post('{restriction}/lift',   [AdminFeatureRestrictionController::class, 'lift']);
+            });
 
             Route::prefix('plans')->group(function () {
                 Route::get   ('',              [AdminPlanController::class, 'index']);

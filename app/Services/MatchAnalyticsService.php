@@ -2,16 +2,16 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\MatchModel;
+use App\Models\StreamEvent;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Per-match analytics for the broadcaster dashboard.
  * Uses only columns confirmed in the migration:
  *   matches:     id, league_id, home_club_id, away_club_id, match_date, home_score, away_score, status
- *   match_views: id, match_id, user_id, minute, viewed_at
- *   ad_events:   id, advertisement_id, match_id, event_type, period, play_time, viewer_count, platform
+ *   match_views: id, match_id, platform, metric, minute, view_count, created_at
+ *   stream_events (type 'ad'): match_id, payload{advertisement_id, period}, match_time, viewers — see AdPlayService
  */
 class MatchAnalyticsService
 {
@@ -20,8 +20,9 @@ class MatchAnalyticsService
 
             return [
                 'overview'     => $this->overview($match),
-                'views'      => $this->viewerMetrics($match),
+                'views'        => $this->viewerMetrics($match),
                 'timeline'     => $this->viewerTimeline($match),
+                'events'       => $this->eventAudience($match),
                 'ads'          => $this->adMetrics($match),
                 'ad_timeline'  => $this->adTimeline($match),
                 'engagement'   => $this->engagementBreakdown($match),
@@ -32,23 +33,42 @@ class MatchAnalyticsService
 
     // ──────────────────────────────────────────────────────────────
 
-    /** match_views rows are viewer snapshots: (platform, minute, view_count). Sum per minute = audience at that minute. */
-    private function perMinute(MatchModel $match): \Illuminate\Support\Collection
+    /**
+     * Audience is always reported PER PLATFORM (facebook, youtube, ...). Platforms are never added together:
+     * their numbers are measured differently and the point is to show how the match did on each one.
+     *
+     * match_views rows are samples: (platform, metric, minute, view_count). Only metric=concurrent is used for the
+     * timeline; metric=total (Facebook total views, YouTube view count) is reported on its own.
+     *
+     * @return \Illuminate\Support\Collection<string, \Illuminate\Support\Collection> platform => [{minute, concurrent}]
+     */
+    private function perPlatformMinute(MatchModel $match): \Illuminate\Support\Collection
     {
         return DB::table('match_views')
             ->where('match_id', $match->id)
-            ->selectRaw('minute, SUM(view_count) as views')
-            ->groupBy('minute')
+            ->where('metric', 'concurrent')
+            ->selectRaw('platform, minute, MAX(view_count) as concurrent')
+            ->groupBy('platform', 'minute')
             ->orderBy('minute')
             ->get()
-            ->map(fn ($r) => ['minute' => (int) $r->minute, 'views' => (int) $r->views]);
+            ->groupBy(fn ($r) => $r->platform ?: 'unknown')
+            ->map(fn ($rows) => $rows->map(fn ($r) => ['minute' => (int) $r->minute, 'concurrent' => (int) $r->concurrent])->values());
+    }
+
+    /** Latest total-views reading per platform, with its time. */
+    private function platformTotals(MatchModel $match): \Illuminate\Support\Collection
+    {
+        return DB::table('match_views')
+            ->where('match_id', $match->id)
+            ->where('metric', 'total')
+            ->orderBy('created_at')
+            ->get(['platform', 'view_count', 'created_at'])
+            ->groupBy(fn ($r) => $r->platform ?: 'unknown')
+            ->map(fn ($rows) => $rows->last());
     }
 
     private function overview(MatchModel $match): array
     {
-        $perMinute  = $this->perMinute($match);
-        $adEvents   = AdEvent::where('match_id', $match->id);
-        $totalViews = (int) $perMinute->sum('views');
 
         return [
             'match_id'        => $match->id,
@@ -59,94 +79,87 @@ class MatchAnalyticsService
             'match_date'      => $match->match_date?->toDateTimeString() ?? '',
             'home_score'      => (int) $match->home_score,
             'away_score'      => (int) $match->away_score,
-            'total_views'     => $totalViews,
-            'unique_views'    => (int) ($perMinute->max('views') ?? 0),   // peak concurrent audience
-            'anonymous_views' => $totalViews,
-            'total_ad_events' => (clone $adEvents)->count(),
-            'ad_impressions'  => (clone $adEvents)->where('event_type', 'injected')->count(),
+            'platforms'       => $this->perPlatformMinute($match)->keys()->values()->all(),
+            'ad_plays'        => app(AdPlayService::class)->plays(null, [$match->id])->count(),
         ];
     }
 
+    /** One block per platform: how the match performed there. */
     private function viewerMetrics(MatchModel $match): array
     {
-        $perMinute = $this->perMinute($match);
-        $sum = fn (int $from, int $to) => (int) $perMinute->filter(fn ($r) => $r['minute'] >= $from && $r['minute'] <= $to)->sum('views');
+        $totals = $this->platformTotals($match);
+        $peakIn = fn ($rows, int $from, int $to) => (int) ($rows->filter(fn ($r) => $r['minute'] >= $from && $r['minute'] <= $to)->max('concurrent') ?? 0);
 
-        return [
-            'peak_views'        => (int) ($perMinute->max('views') ?? 0),
-            'views_first_half'  => $sum(0, 45),
-            'views_second_half' => $sum(46, 90),
-            'views_extra_time'  => $sum(91, 999),
-        ];
+        $platforms = $this->perPlatformMinute($match)->map(function ($rows, $platform) use ($totals, $peakIn) {
+            $peak = $rows->sortByDesc('concurrent')->first();
+
+            return [
+                'peak_concurrent'  => (int) ($rows->max('concurrent') ?? 0),
+                'peak_minute'      => $peak['minute'] ?? null,
+                'avg_concurrent'   => (int) round($rows->avg('concurrent') ?? 0),
+                'first_half_peak'  => $peakIn($rows, 0, 45),
+                'second_half_peak' => $peakIn($rows, 46, 90),
+                'extra_time_peak'  => $peakIn($rows, 91, 999),
+                'total_views'      => isset($totals[$platform]) ? (int) $totals[$platform]->view_count : null,
+                'total_views_at'   => isset($totals[$platform]) ? (string) $totals[$platform]->created_at : null,
+            ];
+        });
+
+        return ['platforms' => (object) $platforms->all()];
     }
 
+    /** platform => [{minute, concurrent}] */
     private function viewerTimeline(MatchModel $match): array
     {
-        return $this->perMinute($match)->values()->all();
+        return $this->perPlatformMinute($match)->map(fn ($rows) => $rows->values()->all())->all();
     }
 
+    /** What the audience was on each platform when each logged match event happened (goal, card, ad, ...). */
+    private function eventAudience(MatchModel $match): array
+    {
+        return StreamEvent::where('match_id', $match->id)->whereNotNull('viewers')
+            ->orderByRaw('match_time IS NULL')->orderBy('match_time')->orderBy('occurred_at')
+            ->get(['type', 'match_time', 'match_period', 'occurred_at', 'viewers'])
+            ->map(fn (StreamEvent $e) => [
+                'type'         => $e->type,
+                'match_period' => $e->match_period,
+                'minute'       => $e->minute,
+                'minute_label' => $e->minute_label,
+                'occurred_at'  => $e->occurred_at?->toIso8601String(),
+                'platforms'    => (object) collect($e->viewers['platforms'] ?? [])
+                    ->map(fn ($p) => ['concurrent' => $p['concurrent'] ?? null, 'total' => $p['total'] ?? null])->all(),
+            ])->values()->all();
+    }
+
+    /** Ads on this match. Ads are part of the stream, so an ad is played or it is not. */
     private function adMetrics(MatchModel $match): array
     {
-        $events      = AdEvent::where('match_id', $match->id);
-        $impressions = (clone $events)->where('event_type', 'injected')->count();
-        $plays       = (clone $events)->where('event_type', 'played')->count();
-        $completed   = (clone $events)->where('event_type', 'completed')->count();
-
-        // play_time exists in schema; duration_played does NOT
-        $totalPlayTime = (clone $events)->where('event_type', 'played')->sum('play_time');
-
-        $byPeriod = (clone $events)
-            ->whereNotNull('period')
-            ->selectRaw('period, event_type, COUNT(*) as count')
-            ->groupBy('period', 'event_type')
-            ->get();
-
-        $byPlatform = (clone $events)
-            ->whereNotNull('platform')
-            ->selectRaw('platform, COUNT(*) as count')
-            ->groupBy('platform')
-            ->pluck('count', 'platform');
+        $svc   = app(AdPlayService::class);
+        $plays = $svc->plays(null, [$match->id]);
 
         return [
-            'impressions'          => $impressions,
-            'plays'                => $plays,
-            'completed'            => $completed,
-            'play_rate_pct'        => $impressions > 0 ? round($plays / $impressions * 100, 1)  : 0,
-            'completion_rate_pct'  => $plays > 0       ? round($completed / $plays * 100, 1)    : 0,
-            'total_play_time_secs' => (int) ($totalPlayTime ?? 0),
-            'by_period'            => $byPeriod,
-            'by_platform'          => (object) $byPlatform->all(),
+            'plays'       => $plays->count(),
+            'by_period'   => $plays->whereNotNull('period')->groupBy('period')
+                ->map(fn ($g, $period) => ['period' => $period, 'count' => $g->count()])->sortByDesc('count')->values()->all(),
+            // Audience while the ads played, per platform (never added together).
+            'by_platform' => (object) $svc->audienceByPlatform($plays),
         ];
     }
 
-    /**
-     * Ad impressions per match minute.
-     * match_minute does NOT exist — use the match_views.minute as a proxy:
-     * overlay ad injections bucketed by the minute at which the event was created
-     * relative to match_date.
-     */
+    /** Ad plays per match minute, from the match clock logged with each play. */
     private function adTimeline(MatchModel $match): array
     {
-        if (!$match->match_date) {
-            return [];
-        }
+        return app(AdPlayService::class)->plays(null, [$match->id])
+            ->map(function ($p) use ($match) {
+                $minute = $p->match_time !== null
+                    ? intdiv((int) $p->match_time, 60)
+                    : ($match->match_date ? (int) max(0, $match->match_date->diffInMinutes($p->occurred_at)) : 0);
 
-        // Bucket each ad injection into match minutes via created_at - match_date
-        return AdEvent::where('match_id', $match->id)
-            ->where('event_type', 'injected')
-            ->whereNotNull('created_at')
-            ->get(['created_at'])
-            ->map(function ($e) use ($match) {
-                $minute = (int) max(0, $match->match_date->diffInMinutes($e->created_at));
                 return min($minute, 120); // cap at 120'
             })
             ->groupBy(fn ($m) => $m)
-            ->map(fn ($group) => $group->count())
-            ->map(fn ($count, $minute) => ['minute' => (int) $minute, 'impressions' => $count])
-            ->values()
-            ->sortBy('minute')
-            ->values()
-            ->toArray();
+            ->map(fn ($group, $minute) => ['minute' => (int) $minute, 'plays' => $group->count()])
+            ->sortBy('minute')->values()->all();
     }
 
     private function engagementBreakdown(MatchModel $match): array
@@ -155,17 +168,18 @@ class MatchAnalyticsService
             '0-15' => [0, 15], '16-30' => [16, 30], '31-45' => [31, 45], '46-60' => [46, 60],
             '61-75' => [61, 75], '76-90' => [76, 90], '90+' => [91, 999],
         ];
-        $perMinute = $this->perMinute($match);
 
-        return collect($segments)->map(fn ($range, $label) => [
-            'segment' => $label,
-            'views'   => (int) $perMinute->filter(fn ($r) => $r['minute'] >= $range[0] && $r['minute'] <= $range[1])->sum('views'),
-        ])->values()->all();
+        return $this->perPlatformMinute($match)->map(fn ($rows) => collect($segments)->map(fn ($range, $label) => [
+            'segment'    => $label,
+            'concurrent' => (int) ($rows->filter(fn ($r) => $r['minute'] >= $range[0] && $r['minute'] <= $range[1])->max('concurrent') ?? 0),
+        ])->values()->all())->all();
     }
 
+    /** platform => its five busiest minutes */
     private function peakMinutes(MatchModel $match): array
     {
-        return $this->perMinute($match)->sortByDesc('views')->take(5)->values()->all();
+        return $this->perPlatformMinute($match)
+            ->map(fn ($rows) => $rows->sortByDesc('concurrent')->take(5)->values()->all())->all();
     }
 
     private function deviceSplit(MatchModel $match): array

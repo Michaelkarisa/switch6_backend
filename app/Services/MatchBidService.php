@@ -20,15 +20,14 @@ use Illuminate\Validation\ValidationException;
  *
  * Each match+period is a single ascending auction: the first bid must meet
  * the period's base price; every bid after that must exceed the current
- * highest paid bid. The auction opens a 1-hour window from the first bid;
- * once that window closes, the top N bids (by amount, i.e. the last N
+ * highest paid bid. Bidding stays open until the match is scheduled to start;
+ * once that time passes, the top N bids (by amount, i.e. the last N
  * distinct bids since they strictly increase) win the N slots. If nobody
  * ever bid on a slot, it simply falls through to general campaigns (see
  * AdTargetingService::getads()) — no explicit action needed for that case.
  */
 class MatchBidService
 {
-    private const BIDDING_WINDOW_MINUTES = 60;
 
     public function __construct(
         private AuditLogService $audit,
@@ -97,14 +96,14 @@ class MatchBidService
     }
 
     /**
-     * When bidding closes for this match+period — 1 hour after the first
-     * bid was ever placed on it. Null if nobody has bid on it yet.
+     * When bidding closes for this match: when the match is scheduled to start. Bids are open from the moment the
+     * match exists until kickoff (same for every period). Null only if the match or its start time is unknown.
      */
     public function biddingDeadline(string $matchId, string $period): ?Carbon
     {
-        $firstBidAt = MatchBid::forPeriod($matchId, $period)->min('created_at');
+        $start = MatchModel::whereKey($matchId)->value('match_date');
 
-        return $firstBidAt ? Carbon::parse($firstBidAt)->addMinutes(self::BIDDING_WINDOW_MINUTES) : null;
+        return $start ? Carbon::parse($start) : null;
     }
 
     /**
@@ -274,7 +273,7 @@ class MatchBidService
 
     /**
      * Every (match_id, period) pair with at least one paid bid still
-     * awaiting resolution whose 1-hour bidding window has closed.
+     * awaiting resolution whose bidding has closed (the match has started).
      */
     public function expiredAuctions(): Collection
     {

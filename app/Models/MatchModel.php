@@ -96,14 +96,9 @@ class MatchModel extends BaseUuidModel
     }
 
     public function matchViews():int{
-        $totalViews = $this->views()->sum('view_count');
+        $totalViews = $this->views()->where('metric', 'concurrent')->sum('view_count');
         return $totalViews;
     }
-    public function adEvents()
-    {
-        return $this->hasMany(AdEvent::class);
-    }
-
     public function bids()
     {
         return $this->hasMany(MatchBid::class, 'match_id');

@@ -11,14 +11,25 @@ use Illuminate\Support\Facades\Hash;
 
 class AuthService
 {
-    public function __construct(private AuditLogService $audit) {}
+    public function __construct(private AuditLogService $audit, private EmailVerificationService $verification, private PrivacyService $privacy) {}
 
+    /**
+     * Creates the account in an UNVERIFIED state and emails a one-time code. No token is issued until the
+     * code is confirmed (see verifyEmail()).
+     */
     public function register(array $data): array
     {
         // Public sign-up can only ever produce a broadcaster or an advertiser.
         $role = in_array($data['role'] ?? null, ['broadcaster', 'advertiser'], true) ? $data['role'] : 'broadcaster';
 
         $user = DB::transaction(function () use ($data, $role) {
+            // A half-finished sign-up (never verified) must not block the real owner of that email/phone.
+            User::withTrashed()
+                ->whereNull('email_verified_at')
+                ->where(fn ($q) => $q->where('email', $data['email'])->orWhere('phone', $data['phone']))
+                ->get()
+                ->each->forceDelete();
+
             $user = User::create([
                 'name'      => $data['name'],
                 'email'     => $data['email'],
@@ -30,6 +41,10 @@ class AuthService
             ]);
             $user->assignRole($role);
 
+            // Proof of what they agreed to, and which version of the text, at the moment they signed up.
+            $this->privacy->recordConsent($user, 'terms_privacy', true, $data['terms_version'] ?? null);
+            $this->privacy->recordConsent($user, 'marketing', filter_var($data['marketing_consent'] ?? false, FILTER_VALIDATE_BOOLEAN), $data['terms_version'] ?? null);
+
             if ($role === 'advertiser') {
                 $this->createAdvertiserProfile($user, $data);
             }
@@ -37,12 +52,87 @@ class AuthService
             return $user;
         });
 
-        $token = $user->createToken('api-token')->plainTextToken;
+        $this->verification->send($user, force: true);
 
-        $this->audit->log('registered', 'auth', 'User registered', [
+        $this->audit->log('registered', 'auth', 'User registered (awaiting email verification)', [
             'email' => $user->email,
             'role'  => $user->role,
         ], $user, userId: $user->id);
+
+        return [
+            'email'                 => $user->email,
+            'requires_verification' => true,
+            'resend_in'             => EmailVerificationService::RESEND_SECONDS,
+        ];
+    }
+
+    /** Confirm the emailed code, mark the email verified and sign the person in. */
+    public function verifyEmail(string $email, string $code): array
+    {
+        $user = User::where('email', $email)->first();
+
+        if (! $user) {
+            $this->fail('Invalid verification code.', 422);
+        }
+
+        if ($user->email_verified_at) {
+            $this->fail('This email is already verified. Please log in.', 409);
+        }
+
+        if ($error = $this->verification->check($email, $code)) {
+            $this->fail($error, 422);
+        }
+
+        $user->forceFill(['email_verified_at' => now()])->save();
+
+        $this->audit->log('email_verified', 'auth', 'Email verified', [], $user, userId: $user->id);
+
+        return $this->signIn($user);
+    }
+
+    /** Send a new code. Silent for unknown / already-verified emails so it can't be used to probe accounts. */
+    public function resendVerification(string $email): int
+    {
+        $user = User::where('email', $email)->whereNull('email_verified_at')->first();
+
+        if (! $user) {
+            return EmailVerificationService::RESEND_SECONDS;
+        }
+
+        $wait = $this->verification->cooldown($email);
+        if ($wait > 0) {
+            abort(response()->json([
+                'success' => false,
+                'message' => "Please wait {$wait}s before requesting another code.",
+                'errors'  => null,
+                'data'    => ['retry_after' => $wait],
+            ], 429));
+        }
+
+        $this->verification->send($user);
+
+        return EmailVerificationService::RESEND_SECONDS;
+    }
+
+    private function fail(string $message, int $status, mixed $data = null): never
+    {
+        abort(response()->json([
+            'success' => false,
+            'message' => $message,
+            'errors'  => null,
+            'data'    => $data,
+        ], $status));
+    }
+
+    /** Record the login, issue a fresh token and build the payload the frontend stores. */
+    private function signIn(User $user): array
+    {
+        Login::create(['user_id' => $user->id]);
+
+        $user->tokens()->delete();
+        $token = $user->createToken('api-token')->plainTextToken;
+
+        $this->audit->log('login', 'auth', 'User logged in', [], $user, userId: $user->id);
 
         return [
             'token' => $token,
@@ -75,34 +165,25 @@ class AuthService
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             $this->audit->log('failed_login', 'auth', 'Login failed', ['email' => $data['email']]);
 
-            abort(response()->json([
-                'success' => false,
-                'message' => 'Invalid credentials',
-                'errors'  => null,
-                'data'    => null,
-            ], 401));
+            $this->fail('Invalid credentials', 401);
         }
 
         if ($user->status === 'suspended') {
-            abort(response()->json([
-                'success' => false,
-                'message' => 'Your account has been suspended. Contact support.',
-                'errors'  => null,
-                'data'    => null,
-            ], 403));
+            $this->fail('Your account has been suspended. Contact support.', 403);
         }
 
-        Login::create(['user_id' => $user->id]);
+        if (! $user->email_verified_at) {
+            // Correct password but the email was never confirmed: send a fresh code (if the cooldown allows)
+            // and tell the frontend to open the verification page.
+            $this->verification->send($user);
 
-        $user->tokens()->delete();
-        $token = $user->createToken('api-token')->plainTextToken;
+            $this->fail('Please verify your email to continue. We sent you a code.', 403, [
+                'requires_verification' => true,
+                'email'                 => $user->email,
+            ]);
+        }
 
-        $this->audit->log('login', 'auth', 'User logged in', [], $user, userId: $user->id);
-
-        return [
-            'token' => $token,
-            'user'  => $this->userPayload($user),
-        ];
+        return $this->signIn($user);
     }
 
     public function changePassword(User $user, array $data): void

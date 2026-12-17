@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\Advertisement;
 use App\Models\LeagueBid;
 use App\Models\MatchModel;
@@ -17,8 +16,8 @@ use Illuminate\Support\Facades\DB;
  * bought".
  *
  * Definitions:
- *   impressions  'injected' events (the ad was put on air)
- *   plays        'played' events;   completions: 'completed' events
+ *   plays        stream events of type 'ad' (ads are part of the stream, so an ad is played or it is not)
+ *   views        audience on each platform while they played, added up across matches (not de-duplicated)
  *   views        audience summed over 'played' events (viewers present while the ad played)
  *   cost per 1,000 views = spend / views x 1,000
  */
@@ -50,13 +49,14 @@ class LeagueCampaignAnalyticsService
         $bids      = LeagueBid::with('league:id,name,short_name,logo_url')->where('advertisement_id', $ad->id)->get();
         $leagueIds = $bids->pluck('league_id')->unique()->values();
         $matches   = MatchModel::with(['homeClub:id,name', 'awayClub:id,name'])->whereIn('league_id', $leagueIds)->get()->keyBy('id');
-        $events    = AdEvent::where('advertisement_id', $ad->id)->whereIn('match_id', $matches->keys())->get();
+        $adPlays   = app(AdPlayService::class);
+        $events    = $adPlays->plays([$ad->id], $matches->keys());
 
+        // Ads are part of the stream: each stream event of type 'ad' is one play. 'views' is the audience while they played
+        // (largest per match and platform, added up). It is not de-duplicated.
         $stats = fn (Collection $ev) => [
-            'impressions' => $ev->where('event_type', 'injected')->count(),
-            'plays'       => $ev->where('event_type', 'played')->count(),
-            'completions' => $ev->where('event_type', 'completed')->count(),
-            'views'       => (int) $ev->where('event_type', 'played')->sum('view_count'),
+            'plays' => $ev->count(),
+            'views' => $adPlays->reach($ev),
         ];
 
         $summary = $this->summarise($ad, $bids, $events, $stats($events));
@@ -91,11 +91,12 @@ class LeagueCampaignAnalyticsService
         })->values()->all();
 
         $byPeriod = $events->groupBy('period')->map(fn ($ev, $period) => ['period' => (string) $period] + $stats($ev))->values()->all();
-        $byPlatform = $events->groupBy(fn ($e) => $e->platform ?: 'unknown')
-            ->map(fn ($ev, $platform) => ['platform' => (string) $platform] + array_intersect_key($stats($ev), array_flip(['impressions', 'views'])))->values()->all();
+        // Per platform: plays that had an audience there, and the audience while they played.
+        $byPlatform = collect($adPlays->audienceByPlatform($events))
+            ->map(fn ($v, $platform) => ['platform' => (string) $platform, 'plays' => $v['plays'], 'views' => $v['reach']])->values()->all();
 
-        $timeline = $events->groupBy(fn ($e) => $e->created_at->copy()->startOfWeek()->toDateString())->sortKeys()
-            ->map(fn ($ev, $week) => ['week' => (string) $week] + array_intersect_key($stats($ev), array_flip(['impressions', 'views'])))->values()->all();
+        $timeline = $events->groupBy(fn ($e) => $e->occurred_at->copy()->startOfWeek()->toDateString())->sortKeys()
+            ->map(fn ($ev, $week) => ['week' => (string) $week] + $stats($ev))->values()->all();
 
         $byMatch = $events->groupBy('match_id')->map(function ($ev, $matchId) use ($matches, $stats) {
             $m = $matches[$matchId] ?? null;
@@ -128,14 +129,10 @@ class LeagueCampaignAnalyticsService
         $bids      = LeagueBid::with('league:id,name')->where('advertisement_id', $ad->id)->get();
         $leagueIds = $bids->pluck('league_id')->unique();
         $matchIds  = MatchModel::whereIn('league_id', $leagueIds)->pluck('id');
-        $events    = AdEvent::where('advertisement_id', $ad->id)->whereIn('match_id', $matchIds)->get();
+        $adPlays   = app(AdPlayService::class);
+        $events    = $adPlays->plays([$ad->id], $matchIds);
 
-        $stats = [
-            'impressions' => $events->where('event_type', 'injected')->count(),
-            'plays'       => $events->where('event_type', 'played')->count(),
-            'completions' => $events->where('event_type', 'completed')->count(),
-            'views'       => (int) $events->where('event_type', 'played')->sum('view_count'),
-        ];
+        $stats = ['plays' => $events->count(), 'views' => $adPlays->reach($events)];
 
         return ['campaign' => $this->campaignHeader($ad, $bids), 'summary' => $this->summarise($ad, $bids, $events, $stats)];
     }
@@ -175,7 +172,6 @@ class LeagueCampaignAnalyticsService
             'matches_total'        => $total,
             'matches_played'       => $played,
             'season_progress'      => $total > 0 ? (int) round($played / $total * 100) : 0,
-            'completion_rate'      => $stats['plays'] > 0 ? round($stats['completions'] / $stats['plays'] * 100, 1) : 0,
             'avg_views_per_match'  => $reached > 0 ? (int) round($stats['views'] / $reached) : 0,
             'cost_per_1000_views'  => $stats['views'] > 0 ? round($spend / $stats['views'] * 1000, 2) : 0,
         ];

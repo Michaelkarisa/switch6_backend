@@ -19,10 +19,12 @@ class LeagueSeeder extends Seeder
     public function run(): void
     {
         // [base name, base short name, season, type, region, tier, teams, start, end, description]
+        // League bidding closes when a league starts, so one league has already started (bidding closed) and two are
+        // still to come (bidding open), which gives both states to look at in development.
         $defs = [
             ['Football Kenya Federation Premier League', 'FKF Premier League', '2026/2027', 'League', 'National', 1, 18, '-2 months', '+8 months', 'Kenya’s top division.'],
-            ['Football Kenya Federation Shield Cup',     'FKF Shield Cup',     '2026',      'Cup',    'National', null, 32, '-1 month', '+4 months', 'The knockout cup for clubs across the country.'],
-            ['Football Kenya Federation Division One',   'FKF Division One',   '2026/2027', 'League', 'Nairobi',  2, 20, '-2 months', '+7 months', 'Second tier, Nairobi zone.'],
+            ['Football Kenya Federation Shield Cup',     'FKF Shield Cup',     '2026',      'Cup',    'National', null, 32, '+2 weeks', '+5 months', 'The knockout cup for clubs across the country.'],
+            ['Football Kenya Federation Division One',   'FKF Division One',   '2026/2027', 'League', 'Nairobi',  2, 20, '+5 weeks', '+8 months', 'Second tier, Nairobi zone.'],
         ];
 
         $rows = [];

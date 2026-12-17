@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\Advertisement;
 use App\Models\MatchModel;
 
@@ -11,6 +10,9 @@ class AdTargetingService
     public function pickBestAd(?string $matchId, ?string $period)
     {
         $matchAuthorId = $matchId ? MatchModel::where('id', $matchId)->value('author_id') : null;
+
+        // How many times each ad has already played in this match: the ad that has played most keeps its slot.
+        $plays = $matchId ? app(AdPlayService::class)->playCountsForMatch($matchId) : collect();
 
         return Advertisement::where('status', 'active')
             ->where(function ($q) use ($period) {
@@ -24,11 +26,7 @@ class AdTargetingService
             })
             ->get()
             ->filter(fn ($ad) => $this->eligible($ad, $matchId, $period))
-            ->sortByDesc(function ($ad) use ($matchId) {
-                return $ad->events()
-                    ->where('match_id', $matchId)
-                    ->count();
-            })
+            ->sortByDesc(fn ($ad) => $plays[$ad->id] ?? 0)
             ->first();
     }
 
@@ -79,14 +77,46 @@ class AdTargetingService
                 })
                 ->get()
                 ->filter(fn ($ad) => $this->eligible($ad, $matchId, $period))
-                ->shuffle()
-                ->take($generalNeeded)
+                // Stable choice: ads already in this match first, then the campaigns with most matches still owed.
+                ->sortByDesc(function ($ad) use ($matchId) {
+                    $served = app(AdPlayService::class)->matchesServed($ad->id);
+
+                    return $served->contains($matchId) ? 2 : ($ad->match_count ? 1 - $served->count() / $ad->match_count : 0);
+                })
+                ->take($this->generalSlots($matchId, $generalNeeded))
                 ->values();
         }
 
         return $bidders->merge($general)->values()
             ->each(fn ($ad) => $ad->setAttribute('layout', AdLayout::for($ad, $period)))   // how the player lays this ad out
             ->all();
+    }
+
+    /**
+     * Distribution gradient. Live matches are ranked by audience and the general-ad weight falls along a
+     * 45 degree line (slope 1) from 2 for the best to 1 for the lowest, so the lowest still gets at least half.
+     */
+    private function generalSlots(string $matchId, int $needed): int
+    {
+        $ids = MatchModel::where('status', 'live')->pluck('id')->push($matchId)->unique();
+        if ($ids->count() < 2) {
+            return $needed;
+        }
+
+        // Performance = the broadcaster's average audience over recent matches (works before kick-off too).
+        $scores = MatchModel::whereIn('id', $ids)->pluck('author_id', 'id')->map(function ($author) {
+            return \Illuminate\Support\Facades\Cache::remember("ad-perf:{$author}", 300, function () use ($author) {
+                $recent = MatchModel::where('author_id', $author)->latest('match_date')->limit(10)->pluck('id');
+
+                return (float) \App\Models\StreamEvent::whereIn('match_id', $recent)->whereNotNull('viewers')->get(['viewers'])
+                    ->avg(fn ($e) => collect($e->viewers['platforms'] ?? [])->sum('concurrent'));
+            });
+        });
+
+        $rank = $scores->filter(fn ($s) => $s > $scores[$matchId])->count();
+        $weight = 1 + (1 - $rank / ($ids->count() - 1)) * tan(deg2rad(45));
+
+        return (int) max(1, ceil($needed * $weight / 2 - 1e-9));
     }
 
     /**
@@ -106,11 +136,7 @@ class AdTargetingService
         }
 
         if ($ad->match_count && $matchId) {
-            $served = AdEvent::where('advertisement_id', $ad->id)
-                ->where('event_type', 'injected')
-                ->whereNotNull('match_id')
-                ->distinct()
-                ->pluck('match_id');
+            $served = app(AdPlayService::class)->matchesServed($ad->id);
 
             // Keep serving a match it already started on; otherwise only while matches remain.
             if (! $served->contains($matchId) && $served->count() >= $ad->match_count) {

@@ -2,12 +2,18 @@
 
 namespace App\Services\Reports\Builders;
 
+use App\Models\Advertisement;
+use App\Models\MatchModel;
+use App\Services\AdPlayService;
 use App\Services\Reports\AbstractReport;
 use App\Services\Reports\ReportContext;
 use App\Services\Reports\ReportPeriod;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
 
 /**
- * How ads performed: impressions, plays, completions and where they ran.
+ * How ads performed: how often they played, the audience while they played, and where they ran.
+ * Ads are part of the video stream, so an ad is played or it is not; every number comes from stream events.
  *   admin        every ad
  *   advertiser   their own ads
  *   broadcaster  ads shown on matches they authored
@@ -20,34 +26,28 @@ class AdvertisingReport extends AbstractReport
 
     public function description(): string
     {
-        return 'Impressions, plays and completions over time, by slot and platform, and your best performing ads.';
+        return 'How often ads played over time, the audience while they played, by slot and platform, and your best performing ads.';
     }
 
     public function roles(): array { return ['admin', 'broadcaster', 'advertiser']; }
 
     public function adminScopes(): array { return ['finance']; }
 
-    /** @return array{0:string,1:array<int,string>} */
-    private function scope(ReportContext $c): array
+    /** Ad plays in the period, limited to what this person may see. */
+    private function plays(ReportPeriod $p, ReportContext $c): Collection
     {
-        if ($c->isAdmin) {
-            return ['', []];
-        }
-        if ($c->isAdvertiser) {
-            return [' AND a.user_id = ?', [$c->userId]];
-        }
+        [$from, $to] = $p->range();
+        $adIds    = $c->isAdvertiser && ! $c->isAdmin ? Advertisement::where('user_id', $c->userId)->pluck('id') : null;
+        $matchIds = ! $c->isAdmin && ! $c->isAdvertiser ? MatchModel::where('author_id', $c->userId)->pluck('id') : null;
 
-        return [' AND e.match_id IN (SELECT id FROM matches WHERE author_id = ? AND deleted_at IS NULL)', [$c->userId]];
+        return app(AdPlayService::class)->plays($adIds, $matchIds, Carbon::parse($from), Carbon::parse($to));
     }
 
     protected function kpiDefs(ReportContext $c): array
     {
         return [
-            $this->kpi('impressions', 'Impressions'),
-            $this->kpi('plays', 'Plays'),
-            $this->kpi('completions', 'Completed plays'),
-            $this->kpi('completion_rate', 'Completion rate', 'percent'),
-            $this->kpi('play_time', 'Time on air', 'duration'),
+            $this->kpi('plays', 'Times played'),
+            $this->kpi('reach', 'Viewers reached'),
             $this->kpi('matches_reached', 'Matches reached'),
             $this->kpi('active_ads', 'Ads that ran'),
         ];
@@ -55,66 +55,49 @@ class AdvertisingReport extends AbstractReport
 
     protected function kpis(ReportPeriod $p, ReportContext $c): array
     {
-        [$scope, $sb] = $this->scope($c);
-
-        $r = $this->one("SELECT
-                COALESCE(SUM(CASE WHEN e.event_type = 'injected' THEN 1 ELSE 0 END),0) AS imp,
-                COALESCE(SUM(CASE WHEN e.event_type = 'played' THEN 1 ELSE 0 END),0) AS plays,
-                COALESCE(SUM(CASE WHEN e.event_type = 'completed' THEN 1 ELSE 0 END),0) AS comps,
-                COALESCE(SUM(CASE WHEN e.event_type = 'played' THEN COALESCE(e.play_time,0) ELSE 0 END),0) AS secs,
-                COUNT(DISTINCT e.match_id) AS matches,
-                COUNT(DISTINCT e.advertisement_id) AS ads
-            FROM ad_events e JOIN advertisements a ON a.id = e.advertisement_id
-            WHERE e.created_at BETWEEN ? AND ?{$scope}", array_merge($p->range(), $sb));
+        $plays = $this->plays($p, $c);
 
         return [
-            'impressions'     => (int) $r['imp'],
-            'plays'           => (int) $r['plays'],
-            'completions'     => (int) $r['comps'],
-            'completion_rate' => $this->pct((int) $r['comps'], (int) $r['plays']),
-            'play_time'       => (int) $r['secs'],
-            'matches_reached' => (int) $r['matches'],
-            'active_ads'      => (int) $r['ads'],
+            'plays'           => $plays->count(),
+            'reach'           => app(AdPlayService::class)->reach($plays), // not de-duplicated
+            'matches_reached' => $plays->pluck('match_id')->filter()->unique()->count(),
+            'active_ads'      => $plays->pluck('ad_id')->unique()->count(),
         ];
     }
 
     protected function sections(ReportContext $c): array
     {
-        $p = $c->period;
-        [$scope, $sb] = $this->scope($c);
-        $b = array_merge($p->range(), $sb);
-        $from = "FROM ad_events e JOIN advertisements a ON a.id = e.advertisement_id WHERE e.created_at BETWEEN ? AND ?{$scope}";
+        $p     = $c->period;
+        $svc   = app(AdPlayService::class);
+        $plays = $this->plays($p, $c);
+        $ads   = Advertisement::whereIn('id', $plays->pluck('ad_id')->unique())->get(['id', 'title', 'file_type', 'campaign_type', 'price'])->keyBy('id');
 
-        $imp = $plays = $comps = [];
-        foreach ($this->rows("SELECT DATE(e.created_at) AS d, e.event_type AS t, COUNT(*) AS v {$from} GROUP BY DATE(e.created_at), e.event_type", $b) as $r) {
-            $d = substr((string) $r['d'], 0, 10);
-            match ($r['t']) {
-                'injected'  => $imp[$d]   = (float) $r['v'],
-                'played'    => $plays[$d] = (float) $r['v'],
-                'completed' => $comps[$d] = (float) $r['v'],
-                default     => null,
-            };
-        }
+        $perDay = $plays->groupBy(fn ($x) => $x->occurred_at->toDateString())->map->count()->map(fn ($n) => (float) $n)->all();
 
-        $breakdown = fn (string $col, string $fallback) => $this->rows(
-            "SELECT COALESCE({$col}, '{$fallback}') AS label, COUNT(*) AS total {$from} AND e.event_type = 'played' GROUP BY {$col} ORDER BY total DESC", $b);
+        $count = fn (Collection $g, callable $key) => $g->groupBy($key)->map->count()->sortDesc()
+            ->map(fn ($n, $label) => ['label' => (string) $label, 'total' => $n])->values()->all();
 
-        $byPeriod   = $breakdown('e.period', 'unknown');
-        $byPlatform = $breakdown('e.platform', 'unknown');
-        $byType     = $breakdown('a.file_type', 'unknown');
-        $byCampaign = $breakdown('a.campaign_type', 'general');
+        $byPeriod   = $count($plays, fn ($x) => $x->period ?: 'unknown');
+        $byType     = $count($plays, fn ($x) => $ads[$x->ad_id]->file_type ?? 'unknown');
+        $byCampaign = $count($plays, fn ($x) => $ads[$x->ad_id]->campaign_type ?? 'general');
 
-        $top = $this->rows("SELECT a.id AS id, a.title AS title, a.file_type AS file_type, a.price AS price,
-                COALESCE(SUM(CASE WHEN e.event_type = 'injected' THEN 1 ELSE 0 END),0) AS imp,
-                COALESCE(SUM(CASE WHEN e.event_type = 'played' THEN 1 ELSE 0 END),0) AS plays,
-                COALESCE(SUM(CASE WHEN e.event_type = 'completed' THEN 1 ELSE 0 END),0) AS comps,
-                COUNT(DISTINCT e.match_id) AS matches
-            {$from} GROUP BY a.id, a.title, a.file_type, a.price ORDER BY plays DESC, imp DESC LIMIT 10", $b);
+        // Audience while ads played, per platform (never added across platforms).
+        $byPlatform = collect($svc->audienceByPlatform($plays))
+            ->map(fn ($v, $platform) => ['label' => (string) $platform, 'total' => $v['reach']])->sortByDesc('total')->values()->all();
+
+        $top = $plays->groupBy('ad_id')->map(function ($g, $adId) use ($ads, $svc) {
+            $ad = $ads[$adId] ?? null;
+
+            return $ad ? [
+                'title' => $ad->title, 'file_type' => $ad->file_type, 'price' => $ad->price,
+                'plays' => $g->count(), 'reach' => $svc->reach($g), 'matches' => $g->pluck('match_id')->filter()->unique()->count(),
+            ] : null;
+        })->filter()->sortByDesc('plays')->take(10)->values()->all();
 
         $money = $c->isAdmin || $c->isAdvertiser;
         $columns = [
-            $this->col('ad', 'Ad'), $this->col('type', 'Type'), $this->col('impressions', 'Impressions', 'number'),
-            $this->col('plays', 'Plays', 'number'), $this->col('rate', 'Completion', 'percent'), $this->col('matches', 'Matches', 'number'),
+            $this->col('ad', 'Ad'), $this->col('type', 'Type'), $this->col('plays', 'Times played', 'number'),
+            $this->col('reach', 'Viewers reached', 'number'), $this->col('matches', 'Matches', 'number'),
         ];
         if ($money) {
             $columns[] = $this->col('cpp', 'Cost per play', 'decimal');
@@ -140,18 +123,13 @@ class AdvertisingReport extends AbstractReport
 
         return [
             'trends' => [
-                $this->trend('delivery_trend', 'Delivery', 'number', [
-                    $this->series('impressions', 'Impressions', $p->bucketize($imp)),
-                    $this->series('plays', 'Plays', $p->bucketize($plays)),
-                    $this->series('completions', 'Completed', $p->bucketize($comps)),
-                ]),
-                $this->trend('completion_trend', 'Completion rate', 'percent', [
-                    $this->series('rate', 'Completion rate', $p->ratio($comps, $plays, 100)),
+                $this->trend('delivery_trend', 'Times played', 'number', [
+                    $this->series('plays', 'Plays', $p->bucketize($perDay)),
                 ]),
             ],
             'breakdowns' => array_values(array_filter([
                 $this->breakdown('by_slot', 'Plays by ad slot', 'number', $named($byPeriod)),
-                $this->breakdown('by_platform', 'Plays by platform', 'number', $named($byPlatform)),
+                $this->breakdown('by_platform', 'Viewers reached by platform', 'number', $named($byPlatform)),
                 $this->breakdown('by_type', 'Plays by ad format', 'number', $named($byType)),
                 $this->breakdown('by_campaign', 'Plays by campaign type', 'number',
                     $named($byCampaign, fn ($l) => $l === 'bid' ? 'Slot bids' : 'Standard campaigns')),
@@ -160,8 +138,8 @@ class AdvertisingReport extends AbstractReport
             'tables' => [
                 $this->table('top_ads', 'Top ads', $columns, array_map(function ($r) use ($money) {
                     $row = [
-                        'ad' => $r['title'], 'type' => $this->nice($r['file_type']), 'impressions' => (int) $r['imp'], 'plays' => (int) $r['plays'],
-                        'rate' => $this->pct((int) $r['comps'], (int) $r['plays']), 'matches' => (int) $r['matches'],
+                        'ad' => $r['title'], 'type' => $this->nice($r['file_type']), 'plays' => (int) $r['plays'],
+                        'reach' => (int) $r['reach'], 'matches' => (int) $r['matches'],
                     ];
                     if ($money) {
                         $row['cpp'] = ((int) $r['plays'] > 0 && $r['price']) ? round((float) $r['price'] / (int) $r['plays'], 2) : null;

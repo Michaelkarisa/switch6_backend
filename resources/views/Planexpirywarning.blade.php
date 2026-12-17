@@ -33,7 +33,7 @@
       <div class="logo">
         <div class="logo-icon">📡</div>
         <div>
-          <div class="logo-text">Switch6</div>
+          <div class="logo-text">DimbaCast</div>
           <div class="logo-sub">Sports Broadcast OS</div>
         </div>
       </div>
@@ -72,8 +72,8 @@
     </div>
 
     <div class="footer">
-      You're receiving this because you have a Switch6 account.<br>
-      © {{ date('Y') }} Switch6 · Sports Broadcast OS
+      You're receiving this because you have a DimbaCast account.<br>
+      © {{ date('Y') }} DimbaCast · Sports Broadcast OS
     </div>
   </div>
 </body>

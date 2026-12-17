@@ -45,11 +45,15 @@ class PlayerController extends Controller
     /** GET /v1/players/{player} — profile, club, history and analytics in one response */
     public function show(Request $request, Player $player): JsonResponse
     {
-        $player->load('club:id,name,logo_url,city,display_name');
+        // author_id and edit_policy have to be loaded: the edit check reads them, and a club with no author_id
+        // looks like nobody's, which anyone may edit. They are hidden again before the response goes out.
+        $player->load('club:id,name,logo_url,city,display_name,author_id,edit_policy');
+        $canEdit = $player->club ? $player->club->canBeEditedBy($request->user()) : true;
+        $player->club?->makeHidden(['author_id', 'edit_policy']);
 
         return Api::success([
             'player'    => $player,
-            'can_edit'  => $player->club ? $player->club->canBeEditedBy($request->user()) : true,
+            'can_edit'  => $canEdit,
             'history'   => $this->players->history($player),
             'analytics' => $this->analytics->forPlayer($player),
         ], 'Player fetched successfully');

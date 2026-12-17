@@ -75,7 +75,7 @@ class AdminSeeder extends Seeder
         }
 
         // ── First superadmin user ──────────────────────────────────────────
-        $email    = env('ADMIN_EMAIL',    'admin@switch6.com');
+        $email    = env('ADMIN_EMAIL',    'admin@dimbacast.com');
         $password = env('ADMIN_PASSWORD', '00000000');
 
         $user = User::firstOrCreate(

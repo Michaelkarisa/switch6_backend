@@ -37,8 +37,8 @@ class UserSeeder extends Seeder
             ['Kevin Mutua',   'kevin.mutua@gmail.com',   '+254799000010', 'advertiser'],
             ['Sarah Njeri',   'sarah.njeri@gmail.com',   '+254700000011', 'advertiser'],
             ['Tom Barasa',    'tom.barasa@gmail.com',    '+254711000012', 'advertiser'],
-            ['Finance Admin', 'finance@switch6.com',     '+254722000013', 'admin_finance'],
-            ['Content Admin', 'content@switch6.com',     '+254733000014', 'admin_content'],
+            ['Finance Admin', 'finance@dimbacast.com',     '+254722000013', 'admin_finance'],
+            ['Content Admin', 'content@dimbacast.com',     '+254733000014', 'admin_content'],
         ];
 
         $users = [
@@ -128,7 +128,7 @@ class UserSeeder extends Seeder
         // Assign superadmin role to admin user
         $adminId = User::where(
             'email',
-            env('ADMIN_EMAIL', 'admin@switch6.com')
+            env('ADMIN_EMAIL', 'admin@dimbacast.com')
         )->value('id');
 
         $superAdmin = User::find($adminId);
@@ -139,7 +139,7 @@ class UserSeeder extends Seeder
 
         // Demo advertisers need the advertiser profile real sign-ups fill in, or they can't post ads.
         // Categories vary; the betting advertiser has a verified licence; the first two may sponsor leagues.
-        $categories = ['betting', 'telecom', 'retail', 'fmcg', 'alcohol', 'finance'];
+        $categories = ['betting', 'telecom', 'retail', 'fmcg', 'alcohol', 'banking'];
         User::where('role', 'advertiser')->orderBy('email')->get()->each(function (User $u, int $i) use ($categories) {
             $category = $categories[$i % count($categories)];
             $licensed = $category === 'betting';

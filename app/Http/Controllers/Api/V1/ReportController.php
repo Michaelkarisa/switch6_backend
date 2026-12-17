@@ -14,7 +14,7 @@ use Illuminate\Http\Response;
  *
  *   GET /v1/reports                   → reports you can run
  *   GET /v1/reports/{type}            → the report (?from=&to=&interval=day|week|month&league_id=)
- *   GET /v1/reports/{type}/export     → the same report as a CSV download
+ *   GET /v1/reports/{type}/export     → the same report as a PDF or CSV download (?format=pdf|csv, default csv)
  */
 class ReportController extends Controller
 {
@@ -32,13 +32,21 @@ class ReportController extends Controller
 
     public function export(Request $request, string $type): Response
     {
+        $format = $request->validate(['format' => ['nullable', 'in:pdf,csv']])['format'] ?? 'csv';
         $report = $this->reports->generate($request->user(), $type, $this->params($request));
+        $base   = sprintf('%s-report-%s_to_%s', $type, $report['period']['from'], $report['period']['to']);
 
-        $name = sprintf('%s-report-%s_to_%s.csv', $type, $report['period']['from'], $report['period']['to']);
+        if ($format === 'pdf') {
+            return response($this->reports->pdf($report), 200, [
+                'Content-Type'        => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="' . $base . '.pdf"',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
 
         return response($this->reports->csv($report), 200, [
             'Content-Type'        => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="' . $name . '"',
+            'Content-Disposition' => 'attachment; filename="' . $base . '.csv"',
         ]);
     }
 

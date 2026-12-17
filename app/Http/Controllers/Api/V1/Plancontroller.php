@@ -26,6 +26,12 @@ class PlanController extends Controller
         return Api::success($plan, 'Plan fetched successfully');
     }
 
+    /** GET /v1/billing/options — which ways of paying this broadcaster can use (an admin pilot may switch one off). */
+    public function billingOptions(Request $request, \App\Services\FeatureRestrictionService $restrictions): JsonResponse
+    {
+        return Api::success($restrictions->billingOptions($request->user()), 'Billing options fetched successfully');
+    }
+
     /** POST /v1/match-passes  { match_id, plan_id, quality, method, details } — pay for one match */
     public function buyMatchPass(Request $request): JsonResponse
     {

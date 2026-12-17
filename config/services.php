@@ -35,6 +35,15 @@ return [
         ],
     ],
 
+    'facebook' => [
+        'app_id'        => env('FACEBOOK_APP_ID'),
+        'app_secret'    => env('FACEBOOK_APP_SECRET'),
+        'redirect_uri'  => env('FACEBOOK_REDIRECT_URI'), // https://your-api/v1/facebook/callback
+        'graph_version' => env('FACEBOOK_GRAPH_VERSION', 'v21.0'), // pin and test against a real Page before upgrading
+        'frontend_url'  => env('FACEBOOK_FRONTEND_RETURN_URL', env('APP_URL')), // where to send the browser after connecting
+        'scopes'        => 'pages_show_list,pages_read_engagement',
+    ],
+
     'mpesa' => [
         // Set MPESA_ENABLED=false (or leave credentials blank) to run in
         // simulate mode: STK requests are logged but not actually sent,

@@ -251,7 +251,7 @@ abstract class AbstractReport
         $out = [];
         foreach (array_chunk(array_values(array_unique($matchIds)), 500) as $chunk) {
             $rows = $this->rows(
-                'SELECT match_id, platform, MAX(view_count) AS peak FROM match_views WHERE match_id IN (' . $this->marks($chunk) . ') GROUP BY match_id, platform',
+                'SELECT match_id, platform, MAX(view_count) AS peak FROM match_views WHERE metric = \'concurrent\' AND match_id IN (' . $this->marks($chunk) . ') GROUP BY match_id, platform',
                 $chunk,
             );
             foreach ($rows as $r) {

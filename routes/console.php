@@ -51,16 +51,6 @@ Schedule::command('bids:resolve-expired')
         \Illuminate\Support\Facades\Log::error('Scheduled bids:resolve-expired failed.');
     });
 
-// ── Ad events pruning ─────────────────────────────────────────────────────
-// Remove AdEvent records older than 90 days to keep the table lean.
-// Runs weekly on Sunday at 02:00 to avoid peak hours.
-Schedule::command('ads:prune-events --days=90')
-    ->weeklyOn(0, '02:00')
-    ->withoutOverlapping()
-    ->runInBackground()
-    ->onFailure(function () {
-        \Illuminate\Support\Facades\Log::error('Scheduled ads:prune-events failed.');
-    });
 // ── Idempotency keys ──────────────────────────────────────────────────────
 // Drop expired idempotency records so the table doesn't grow forever.
 Schedule::call(fn () => \App\Models\IdempotencyKey::where('expires_at', '<', now())->delete())
@@ -79,3 +69,17 @@ Schedule::command('ads:notify-slots')->everyTenMinutes()->withoutOverlapping()->
 // League fixtures: scores are averaged from the linked broadcaster matches when they complete; this catches later goal corrections.
 Schedule::command('leagues:sync-fixtures')->hourly()->withoutOverlapping()->runInBackground()
     ->onFailure(fn () => \Illuminate\Support\Facades\Log::error('Scheduled leagues:sync-fixtures failed.'));
+
+// ── Facebook live views ───────────────────────────────────────────────────
+// Poll concurrent viewers for matches streaming to a connected Facebook Page.
+Schedule::command('facebook:poll-views')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->onFailure(function () {
+        \Illuminate\Support\Facades\Log::error('Scheduled facebook:poll-views failed.');
+    });
+
+// Revenue figures and payout statuses.
+Schedule::call(fn () => app(\App\Services\PayoutService::class)->settle())
+    ->name('payouts:settle')->everyFifteenMinutes()->withoutOverlapping();

@@ -24,6 +24,10 @@ class MatchFlagService
         if ($match->flagged_at) {
             throw ValidationException::withMessages(['match' => ['This match is already flagged.']]);
         }
+        // Flags are decided on the finished match, after its ads have played. Never before or during it.
+        if ($match->status !== 'completed') {
+            throw ValidationException::withMessages(['match' => ['A match can only be flagged after it has been completed.']]);
+        }
 
         return $this->apply($match, $admin, $reason, true, $request);
     }
@@ -65,7 +69,7 @@ class MatchFlagService
             if ($m->author_id && ($author = User::find($m->author_id))) {
                 $this->notifications->notifyUser($author, $flag ? [
                     'type' => 'match.flagged', 'kind' => 'alert', 'title' => 'Your match was flagged',
-                    'message' => "{$name} was flagged for misconduct, so it earns no ad revenue. Reason: {$reason}", 'match_id' => $m->id, 'email' => true,
+                    'message' => "{$name} was flagged for misconduct, so it earns no ad revenue. Reason: {$reason}. If you think this is wrong, email legal@dimbacast.io within 30 days.", 'match_id' => $m->id, 'email' => true,
                 ] : [
                     'type' => 'match.flag_cleared', 'kind' => 'success', 'title' => 'Match flag cleared',
                     'message' => "The flag on {$name} was cleared. Ad revenue for this match is restored.", 'match_id' => $m->id,

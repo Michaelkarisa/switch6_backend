@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\League;
 use App\Models\LeagueBid;
 use App\Models\MatchBid;
@@ -97,7 +96,7 @@ class LeagueAnalyticsService
             ->orderByDesc('amount')->get();
 
         $matchIds = MatchModel::where('league_id', $league->id)->pluck('id');
-        $events = AdEvent::whereIn('match_id', $matchIds)->where('event_type', 'injected');
+        $plays = app(AdPlayService::class)->plays(null, $matchIds);
 
         $matchBids = MatchBid::whereIn('match_id', $matchIds)->whereNotIn('status', ['pending_payment', 'payment_failed']);
 
@@ -118,8 +117,8 @@ class LeagueAnalyticsService
                 'active_sponsors'          => $bids->where('status', 'won')->pluck('user_id')->unique()->count(),
                 'open_bids'                => $bids->where('status', 'pending')->count(),
                 'match_bids_total'         => (int) (clone $matchBids)->whereIn('status', ['won', 'pending'])->sum('amount'),
-                'ad_impressions'           => (clone $events)->count(),
-                'ads_running'              => (clone $events)->distinct('advertisement_id')->count('advertisement_id'),
+                'ad_plays'                 => $plays->count(),
+                'ads_running'              => $plays->pluck('ad_id')->unique()->count(),
             ],
         ];
     }

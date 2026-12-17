@@ -51,11 +51,6 @@ class Advertisement extends BaseUuidModel
         'end_date' => 'date',
     ];
 
-    public function events()
-    {
-        return $this->hasMany(AdEvent::class);
-    }
-
     public function user(){
         return $this->belongsTo(User::class,'user_id');
     }

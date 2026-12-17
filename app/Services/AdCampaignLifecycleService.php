@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AdEvent;
 use App\Models\Advertisement;
 use App\Models\LeagueBid;
 use App\Models\MatchModel;
@@ -46,8 +45,7 @@ class AdCampaignLifecycleService
 
         Advertisement::where('campaign_type', 'general')->where('status', 'active')->whereNotNull('match_count')->get()
             ->each(function (Advertisement $ad) use (&$expired) {
-                $served = AdEvent::where('advertisement_id', $ad->id)->where('event_type', 'injected')
-                    ->whereNotNull('match_id')->distinct()->pluck('match_id');
+                $served = app(AdPlayService::class)->matchesServed($ad->id);
 
                 if ($served->count() < $ad->match_count) {
                     return;

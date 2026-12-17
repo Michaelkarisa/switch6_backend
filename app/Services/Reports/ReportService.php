@@ -170,4 +170,10 @@ class ReportService
 
         return "\xEF\xBB\xBF" . $csv;   // BOM so Excel reads UTF-8
     }
+
+    /** The same report as a real PDF document, laid out like the Reports page (see ReportPdf). */
+    public function pdf(array $r): string
+    {
+        return ReportPdf::render($r);
+    }
 }

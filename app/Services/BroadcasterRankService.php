@@ -22,6 +22,7 @@ class BroadcasterRankService
         $highest = DB::table('stream_sessions as s')
             ->join('match_views as v', 'v.match_id', '=', 's.match_id')
             ->where('s.broadcaster_id', $broadcasterId)
+            ->where('v.metric', 'concurrent')
             ->select(DB::raw('SUM(v.view_count) as total'))
             ->groupBy('s.match_id')
             ->orderByDesc('total')

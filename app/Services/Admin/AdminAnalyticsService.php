@@ -2,9 +2,9 @@
 
 namespace App\Services\Admin;
 
-use App\Models\AdEvent;
 use App\Models\Advertisement;
 use App\Models\AuditLog;
+use App\Services\AdPlayService;
 use App\Models\MatchModel;
 use App\Models\Plan;
 use App\Models\User;
@@ -166,83 +166,39 @@ class AdminAnalyticsService
 
     public function adPerformance(int $days = 30): array
     {
-            $since = now()->subDays($days);
+        $since = now()->subDays($days);
+        $plays = app(AdPlayService::class)->plays(null, null, $since);
 
-            // Overall funnel
-            $funnel = AdEvent::where('created_at', '>=', $since)
-                ->selectRaw('event_type, COUNT(*) as count')
-                ->groupBy('event_type')
-                ->pluck('count', 'event_type');
+        $perDay = $plays->groupBy(fn ($p) => $p->occurred_at->toDateString())
+            ->map(fn ($g, $date) => ['date' => $date, 'count' => $g->count()])->sortKeys()->values()->all();
 
-            // By platform
-            $byPlatform = AdEvent::where('created_at', '>=', $since)
-                ->whereNotNull('platform')
-                ->selectRaw('platform, event_type, COUNT(*) as count')
-                ->groupBy('platform', 'event_type')
-                ->get();
+        $byPeriod = $plays->whereNotNull('period')->groupBy('period')
+            ->map(fn ($g, $period) => ['period' => $period, 'count' => $g->count()])->sortByDesc('count')->values()->all();
 
-            // Impressions per day
-            $perDay = AdEvent::where('created_at', '>=', $since)
-                ->where('event_type', 'injected')
-                ->selectRaw('DATE(created_at) as date, COUNT(*) as count')
-                ->groupBy('date')
-                ->orderBy('date')
-                ->get();
+        // Per platform: audience while ads played, never added across platforms.
+        $byPlatform = collect(app(AdPlayService::class)->audienceByPlatform($plays))
+            ->map(fn ($v, $platform) => ['platform' => $platform] + $v)->sortByDesc('plays')->values()->all();
 
-            // By period slot
-            $byPeriod = AdEvent::where('created_at', '>=', $since)
-                ->whereNotNull('period')
-                ->selectRaw('period, COUNT(*) as count')
-                ->groupBy('period')
-                ->get();
+        $ads = DB::table('advertisements')->whereNull('deleted_at')
+            ->whereIn('id', $plays->pluck('ad_id')->unique()->all())
+            ->get(['id', 'title', 'file_type', 'status'])->keyBy('id');
 
-            // Top performing ads — use a subquery to avoid HAVING on non-aggregate (SQLite issue)
-            $topAds = DB::table('advertisements')
-                ->leftJoin('ad_events as ei', function ($join) {
-                    $join->on('advertisements.id', '=', 'ei.advertisement_id')
-                         ->where('ei.event_type', '=', 'injected');
-                })
-                ->leftJoin('ad_events as ep', function ($join) {
-                    $join->on('advertisements.id', '=', 'ep.advertisement_id')
-                         ->where('ep.event_type', '=', 'played');
-                })
-                ->leftJoin('ad_events as ec', function ($join) {
-                    $join->on('advertisements.id', '=', 'ec.advertisement_id')
-                         ->where('ec.event_type', '=', 'completed');
-                })
-                ->selectRaw('
-                    advertisements.id,
-                    advertisements.title,
-                    advertisements.file_type,
-                    advertisements.status,
-                    COUNT(DISTINCT ei.id) as impressions_count,
-                    COUNT(DISTINCT ep.id) as plays_count,
-                    COUNT(DISTINCT ec.id) as completions_count
-                ')
-                ->whereNull('advertisements.deleted_at')
-                ->groupBy('advertisements.id', 'advertisements.title', 'advertisements.file_type', 'advertisements.status')
-                ->orderByDesc('completions_count')
-                ->limit(10)
-                ->get();
+        $topAds = $plays->groupBy('ad_id')->map(function ($g, $adId) use ($ads) {
+            $ad = $ads[$adId] ?? null;
 
-            // Avg / total play time
-            $avgPlayTime = AdEvent::where('event_type', 'played')
-                ->where('created_at', '>=', $since)
-                ->avg('play_time');
+            return $ad ? [
+                'id' => $ad->id, 'title' => $ad->title, 'file_type' => $ad->file_type, 'status' => $ad->status,
+                'plays_count' => $g->count(), 'matches_count' => $g->pluck('match_id')->filter()->unique()->count(),
+            ] : null;
+        })->filter()->sortByDesc('plays_count')->take(10)->values()->all();
 
-            $totalViewerMinutes = AdEvent::where('event_type', 'played')
-                ->where('created_at', '>=', $since)
-                ->sum('play_time');
-
-            return [
-                'funnel'               => $funnel,
-                'by_platform'          => $byPlatform,
-                'impressions_per_day'  => $perDay,
-                'by_period'            => $byPeriod,
-                'top_ads'              => $topAds,
-                'avg_play_time_secs'   => round($avgPlayTime ?? 0, 1),
-                'total_viewer_minutes' => round(($totalViewerMinutes ?? 0) / 60),
-            ];
+        return [
+            'total_plays'   => $plays->count(),
+            'plays_per_day' => $perDay,
+            'by_period'     => $byPeriod,
+            'by_platform'   => $byPlatform,
+            'top_ads'       => $topAds,
+        ];
     }
 
     // ──────────────────────────────────────────────────────────────

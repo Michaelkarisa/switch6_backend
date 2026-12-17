@@ -14,8 +14,10 @@ class MatchAdRevenue extends BaseUuidModel
         'broadcaster_amount',
         'platform_amount',
         'withheld_amount',
+        'withheld_reason',
         'share_percent',
         'currency',
+        'payout_status', 'expected_payout_at', 'disbursed_at', 'paid_at', 'payout_reference',
     ];
 
     protected $casts = [
@@ -24,6 +26,9 @@ class MatchAdRevenue extends BaseUuidModel
         'platform_amount'    => 'integer',
         'withheld_amount'    => 'integer',
         'share_percent'      => 'float',
+        'expected_payout_at' => 'date:Y-m-d',
+        'disbursed_at'       => 'datetime',
+        'paid_at'            => 'datetime',
     ];
 
     public function match()
